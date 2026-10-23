@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixes
+
+- Retain a pool's discovery turn until it offers capacity above its existing demand, preventing an idle peer from indefinitely reserving a slot freed by job cancellation.
+
 ### Features
 
 - GitHub App authentication globally or per runner, with explicit PAT overrides and no silent fallback after App authentication failures.
