@@ -11,11 +11,12 @@ import (
 
 // Config is the outrunner configuration file format.
 type Config struct {
-	URL       string                  `yaml:"url"`
-	TokenFile string                  `yaml:"token_file"`
+	URL           string                  `yaml:"url"`
+	TokenFile     string                  `yaml:"token_file"`
 	App       *AppConfig              `yaml:"app,omitempty"`
 	Groups    map[string]RunnerGroup  `yaml:"groups,omitempty"`
-	Runners   map[string]RunnerConfig `yaml:"runners"`
+	RunnerGroupID *int                    `yaml:"runner_group_id,omitempty"`
+	Runners       map[string]RunnerConfig `yaml:"runners"`
 }
 
 // RunnerGroup defines a local capacity limit shared by its member runners.
@@ -26,18 +27,19 @@ type RunnerGroup struct {
 // RunnerConfig defines a runner environment and the scale set it registers.
 // The map key in Config.Runners is used as the scale set name.
 // Exactly one of Docker, Libvirt, or Tart must be set.
-// URL and TokenFile are optional per-runner overrides; when empty the global
+// URL, TokenFile, and RunnerGroupID are optional per-runner overrides; when unset, the global
 // Config values are used.
 type RunnerConfig struct {
-	URL        string        `yaml:"url,omitempty"`
-	TokenFile  string        `yaml:"token_file,omitempty"`
+	URL           string        `yaml:"url,omitempty"`
+	TokenFile     string        `yaml:"token_file,omitempty"`
 	App        *AppConfig    `yaml:"app,omitempty"`
-	Labels     []string      `yaml:"labels"`
+	RunnerGroupID *int          `yaml:"runner_group_id,omitempty"`
+	Labels        []string      `yaml:"labels"`
 	Group      string        `yaml:"group,omitempty"`
-	MaxRunners int           `yaml:"max_runners,omitempty"`
-	Docker     *DockerImage  `yaml:"docker,omitempty"`
-	Libvirt    *LibvirtImage `yaml:"libvirt,omitempty"`
-	Tart       *TartImage    `yaml:"tart,omitempty"`
+	MaxRunners    int           `yaml:"max_runners,omitempty"`
+	Docker        *DockerImage  `yaml:"docker,omitempty"`
+	Libvirt       *LibvirtImage `yaml:"libvirt,omitempty"`
+	Tart          *TartImage    `yaml:"tart,omitempty"`
 }
 
 // DockerMount defines a bind mount for a Docker container.
@@ -114,6 +116,9 @@ func LoadConfig(path string) (*Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
+	if cfg.RunnerGroupID != nil && *cfg.RunnerGroupID <= 0 {
+		return nil, fmt.Errorf("runner group ID must be positive, got %d", *cfg.RunnerGroupID)
+	}
 	if cfg.App != nil {
 		if err := validateAppConfig(cfg.App); err != nil {
 			return nil, fmt.Errorf("app: %w", err)
@@ -131,6 +136,9 @@ func LoadConfig(path string) (*Config, error) {
 	}
 
 	for name, runner := range cfg.Runners {
+		if runner.RunnerGroupID != nil && *runner.RunnerGroupID <= 0 {
+			return nil, fmt.Errorf("runner %q: runner group ID must be positive, got %d", name, *runner.RunnerGroupID)
+		}
 		if runner.Group != "" {
 			if _, ok := cfg.Groups[runner.Group]; !ok {
 				return nil, fmt.Errorf("runner %q: unknown group %q", name, runner.Group)
@@ -247,4 +255,23 @@ func ResolveRunnerToken(flagToken string, cfg *Config, runner *RunnerConfig) (st
 		return strings.TrimSpace(string(data)), nil
 	}
 	return ResolveToken(flagToken, cfg)
+}
+
+// ResolveRunnerGroupID returns the effective runner group ID for a runner.
+// A per-runner value overrides the global value; the default is 1.
+// Explicit IDs must be positive.
+func ResolveRunnerGroupID(cfg *Config, runner *RunnerConfig) (int, error) {
+	if cfg.RunnerGroupID != nil && *cfg.RunnerGroupID <= 0 {
+		return 0, fmt.Errorf("runner group ID must be positive, got %d", *cfg.RunnerGroupID)
+	}
+	if runner.RunnerGroupID != nil && *runner.RunnerGroupID <= 0 {
+		return 0, fmt.Errorf("runner group ID must be positive, got %d", *runner.RunnerGroupID)
+	}
+	if runner.RunnerGroupID != nil {
+		return *runner.RunnerGroupID, nil
+	}
+	if cfg.RunnerGroupID != nil {
+		return *cfg.RunnerGroupID, nil
+	}
+	return 1, nil
 }
