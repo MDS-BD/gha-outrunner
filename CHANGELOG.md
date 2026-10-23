@@ -4,6 +4,7 @@
 
 ### Features
 
+- GitHub App authentication globally or per runner, with explicit PAT overrides and no silent fallback after App authentication failures.
 - Shared runner groups provide process-local aggregate `max_runners` limits across runner definitions while preserving each definition's individual cap and existing behavior for ungrouped runners; queued reservations are not preempted to free capacity for other pools. Grouped Tart leases are held through confirmed clone deletion.
 
 The shared-group scheduling behavior has not yet been smoke-tested against a real GitHub deployment or Tart host.
