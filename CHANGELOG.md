@@ -8,6 +8,10 @@
 - Interrupt and reissue grouped long polls when their effective capacity offer changes, while retaining unacknowledged reservations and leaving ungrouped polling unchanged.
 - Avoid interrupting discovery-only capacity decreases while idle, and classify intentional grouped poll cancellations as DEBUG rather than HTTP errors without hiding genuine failures.
 - Apply the application's log levels to root GitHub API and message-session HTTP clients, preserving per-request retry policies and visibility of genuine errors.
+- Handle SIGTERM through the normal runner shutdown path.
+- Observe unexpected Tart VM and runner exits and tear down their environments without inventing a GitHub job result.
+- Wait for Tart startup and processes during shutdown, clean up partial startup failures with bounded contexts, and report unresolved deletion errors.
+- Replace prefix-based Tart orphan deletion with a persistent ownership manifest and exclusive host lock; protect configured base images and preserve unrecorded VMs.
 
 ### Features
 

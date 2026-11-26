@@ -39,6 +39,7 @@ type Scaler struct {
 	desired int
 	jitErr  error
 
+	shuttingDown    bool
 	lifecycleCtx    context.Context
 	lifecycleCancel context.CancelFunc
 	wg              sync.WaitGroup
@@ -91,34 +92,27 @@ func (s *Scaler) wakeDispatcher() {
 // are asynchronous so message callbacks do not wait on GitHub or a host slot.
 func (s *Scaler) HandleDesiredRunnerCount(ctx context.Context, count int) (int, error) {
 	s.mu.Lock()
-	if s.group != nil && s.lifecycleCtx.Err() != nil {
-		current := len(s.runners)
-		s.mu.Unlock()
-		return current, nil
+	defer s.mu.Unlock()
+	if s.shuttingDown {
+		return len(s.runners), fmt.Errorf("scaler is shutting down")
 	}
 	if s.jitErr != nil {
-		current, err := len(s.runners), s.jitErr
-		s.mu.Unlock()
-		return current, err
+		return len(s.runners), s.jitErr
 	}
-	if s.group != nil {
-		s.desired = min(s.maxRunners, max(0, count))
-		s.group.UpdateDemand(s.poolName, max(0, count))
-		s.withdrawExcessLocked()
-		s.launchGroupedLocked()
-		current := len(s.runners)
-		s.mu.Unlock()
-		return current, nil
-	}
-	s.desired = min(s.maxRunners, count)
+
+	s.desired = min(s.maxRunners, max(0, count))
 	s.logger.Debug("Desired runner count",
 		slog.Int("requested", count),
 		slog.Int("target", s.desired),
 		slog.Int("current", len(s.runners)),
 	)
-	current, err := s.startUngroupedLocked(ctx)
-	s.mu.Unlock()
-	return current, err
+	if s.group != nil {
+		s.group.UpdateDemand(s.poolName, max(0, count))
+		s.withdrawExcessLocked()
+		s.launchGroupedLocked()
+		return len(s.runners), nil
+	}
+	return s.startUngroupedLocked(ctx)
 }
 
 func (s *Scaler) withdrawExcessLocked() {
@@ -256,7 +250,7 @@ func (s *Scaler) startUngroupedLocked(ctx context.Context) (int, error) {
 func (s *Scaler) HandleJobStarted(ctx context.Context, jobInfo *scaleset.JobStarted) error {
 	s.mu.Lock()
 	state, exists := s.runners[jobInfo.RunnerName]
-	if exists {
+	if exists && state.Phase != RunnerStopping && !s.shuttingDown {
 		state.Phase = RunnerRunning
 	}
 	s.mu.Unlock()
@@ -274,11 +268,13 @@ func (s *Scaler) HandleJobCompleted(ctx context.Context, jobInfo *scaleset.JobCo
 		slog.String("result", jobInfo.Result),
 	)
 	s.mu.Lock()
-	if state, exists := s.runners[jobInfo.RunnerName]; exists {
+	state, exists := s.runners[jobInfo.RunnerName]
+	if exists && state.Phase != RunnerStopping {
 		state.SignalDone()
 		s.markCleaningLocked(state)
 	}
 	s.mu.Unlock()
+
 	return nil
 }
 
@@ -292,6 +288,7 @@ func (s *Scaler) markCleaningLocked(state *RunnerState) {
 // Shutdown cancels all runner goroutines and waits for them to finish.
 func (s *Scaler) Shutdown(ctx context.Context) {
 	s.mu.Lock()
+	s.shuttingDown = true
 	s.lifecycleCancel()
 	for _, state := range s.runners {
 		if state.cancelJIT != nil {
@@ -345,9 +342,7 @@ func (s *Scaler) Runners() []RunnerSnapshot {
 // deregistration, and map cleanup.
 func (s *Scaler) runRunnerLifecycle(state *RunnerState, req *RunnerRequest) {
 	defer s.wg.Done()
-	if state.lease == nil {
-		defer s.removeRunner(state.Name)
-	}
+
 	name := state.Name
 
 	// 1. Provision
@@ -356,21 +351,24 @@ func (s *Scaler) runRunnerLifecycle(state *RunnerState, req *RunnerRequest) {
 			slog.String("name", name),
 			slog.String("error", err.Error()),
 		)
-		if state.lease == nil {
-			s.deregisterRunner(name, state.RunnerID)
-			return
-		}
+		s.mu.Lock()
+		state.Phase = RunnerStopping
+		s.mu.Unlock()
 		s.markCleaning(state)
 		stopCtx, cancel := s.cleanupContext(2 * time.Minute)
 		stopErr := s.provisioner.Stop(stopCtx, name)
 		cancel()
 		if stopErr != nil {
 			s.logger.Error("Failed to clean up partially started runner", slog.String("name", name), slog.String("error", stopErr.Error()))
-			return
 		}
 		s.deregisterRunner(name, state.RunnerID)
+		if stopErr != nil {
+			return
+		}
 		s.removeRunner(name)
-		s.releaseRunnerLease(state)
+		if state.lease != nil {
+			state.lease.Release()
+		}
 		s.wake()
 		return
 	}
@@ -386,7 +384,11 @@ func (s *Scaler) runRunnerLifecycle(state *RunnerState, req *RunnerRequest) {
 	state.StartedAt = time.Now()
 	s.mu.Unlock()
 	withdrawn := false
-	// Wait for completion, withdrawal, or shutdown.
+	// Wait for completion, withdrawal, process exit, or shutdown.
+	var providerDone <-chan error
+	if p, ok := s.provisioner.(ExitingProvisioner); ok {
+		providerDone = p.Done(name)
+	}
 	for {
 		s.mu.Lock()
 		withdrawCh := state.withdraw
@@ -413,6 +415,13 @@ func (s *Scaler) runRunnerLifecycle(state *RunnerState, req *RunnerRequest) {
 		case <-state.done:
 			s.logger.Debug("Runner signaled done", slog.String("name", name))
 			goto stop
+		case err, ok := <-providerDone:
+			if ok && err != nil {
+				s.logger.Warn("Runner process exited", slog.String("name", name), slog.String("error", err.Error()))
+			} else {
+				s.logger.Info("Runner process exited", slog.String("name", name))
+			}
+			goto stop
 		case <-s.lifecycleCtx.Done():
 			s.logger.Debug("Runner shutdown requested", slog.String("name", name))
 			goto stop
@@ -435,9 +444,7 @@ stop:
 			slog.String("name", name),
 			slog.String("error", stopErr.Error()),
 		)
-		if state.lease != nil {
-			return
-		}
+		return
 	}
 
 	// 4. Deregister from GitHub
@@ -459,10 +466,6 @@ func (s *Scaler) markCleaning(state *RunnerState) {
 	s.mu.Lock()
 	s.markCleaningLocked(state)
 	s.mu.Unlock()
-}
-
-func (s *Scaler) releaseRunnerLease(state *RunnerState) {
-	state.lease.Release()
 }
 
 func (s *Scaler) removeRunner(name string) {

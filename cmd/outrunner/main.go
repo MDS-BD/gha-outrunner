@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"syscall"
 	"time"
 
 	outrunner "github.com/NetwindHQ/gha-outrunner"
@@ -46,7 +47,7 @@ routes jobs to the correct scale set based on labels. Local runner groups
 share process-local capacity without changing GitHub runner groups.`,
 	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt)
+		ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
 		return run(ctx)
 	},
@@ -66,7 +67,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context) (returnErr error) {
 	logger := slog.New(outrunner.NewSimpleHandler(os.Stdout, slog.LevelInfo))
 	listenerLogger := slog.New(outrunner.NewSimpleHandler(os.Stdout, slog.LevelWarn))
 	log.SetOutput(io.Discard)
@@ -87,7 +88,7 @@ func run(ctx context.Context) error {
 		maxRunners    int
 		runnerGroupID int
 		key           clientKey
-		group      *outrunner.GroupScheduler
+		group         *outrunner.GroupScheduler
 	}
 	groups := make(map[string]*outrunner.GroupScheduler)
 	var resolved []resolvedRunner
@@ -149,8 +150,45 @@ func run(ctx context.Context) error {
 			maxRunners:    maxRunners,
 			runnerGroupID: runnerGroupID,
 			key:           key,
-			group:      group,
+			group:         group,
 		})
+	}
+	// Reconcile all Tart resources once, after every configured base image is
+	// known and before any worker can provision a runner.
+	var tartPrefixes, tartBases []string
+	for _, r := range resolved {
+		if r.runner.Tart != nil {
+			tartPrefixes = append(tartPrefixes, r.name+"-")
+			tartBases = append(tartBases, r.runner.Tart.Image)
+		}
+	}
+	var tartHostLock io.Closer
+	if len(tartPrefixes) > 0 {
+		var err error
+		tartHostLock, err = tart.AcquireHost()
+		if err != nil {
+			return fmt.Errorf("acquire Tart host lock: %w", err)
+		}
+		defer func() {
+			if err := tartHostLock.Close(); err != nil {
+				returnErr = errors.Join(returnErr, fmt.Errorf("release Tart host lock: %w", err))
+			}
+		}()
+
+		tartProvisioner := tart.New(logger.WithGroup("tart"))
+		reconcileCtx, reconcileCancel := context.WithTimeout(ctx, 2*time.Minute)
+		reconcileErr := tartProvisioner.Reconcile(reconcileCtx, tartPrefixes, tartBases)
+		reconcileCancel()
+		closeErr := tartProvisioner.Close()
+		if reconcileErr != nil {
+			reconcileErr = fmt.Errorf("reconcile Tart runners: %w", reconcileErr)
+		}
+		if closeErr != nil {
+			closeErr = fmt.Errorf("close Tart provisioner after reconciliation: %w", closeErr)
+		}
+		if reconcileErr != nil || closeErr != nil {
+			return errors.Join(reconcileErr, closeErr)
+		}
 	}
 
 	g, ctx := errgroup.WithContext(ctx)
@@ -162,7 +200,7 @@ func run(ctx context.Context) error {
 	}
 
 	err = g.Wait()
-	if err != nil && !errors.Is(err, context.Canceled) {
+	if err != nil {
 		return err
 	}
 
@@ -170,7 +208,7 @@ func run(ctx context.Context) error {
 	return nil
 }
 
-func runWorker(ctx context.Context, logger, listenerLogger *slog.Logger, client *scaleset.Client, name string, runner *outrunner.RunnerConfig, maxRunners int, group *outrunner.GroupScheduler, runnerGroupID int) error {
+func runWorker(ctx context.Context, logger, listenerLogger *slog.Logger, client *scaleset.Client, name string, runner *outrunner.RunnerConfig, maxRunners int, group *outrunner.GroupScheduler, runnerGroupID int) (returnErr error) {
 	logger = logger.With(slog.String("scaleSet", name))
 
 	// Create provisioner
@@ -178,10 +216,17 @@ func runWorker(ctx context.Context, logger, listenerLogger *slog.Logger, client 
 	if err != nil {
 		return fmt.Errorf("runner %s: %w", name, err)
 	}
-	defer func() { _ = prov.Close() }()
+	defer func() {
+		if err := prov.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("runner %s: close provisioner: %w", name, err))
+		}
+	}()
 
-	// Clean up orphans from previous runs
-	cleanupOrphans(logger, prov, name)
+	// Tart orphan cleanup is reconciled globally before workers start; libvirt
+	// retains its per-worker cleanup behavior.
+	if runner.ProviderType() != "tart" {
+		cleanupOrphans(logger, prov, name)
+	}
 
 	// Build labels
 	var labels []scaleset.Label
@@ -216,7 +261,11 @@ func runWorker(ctx context.Context, logger, listenerLogger *slog.Logger, client 
 	if err != nil {
 		return fmt.Errorf("runner %s: create message session: %w", name, err)
 	}
-	defer func() { _ = sessionClient.Close(context.Background()) }()
+	defer func() {
+		if err := sessionClient.Close(context.Background()); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("runner %s: close message session: %w", name, err))
+		}
+	}()
 
 	// Create listener
 	var messageClient listener.Client = sessionClient
@@ -247,10 +296,12 @@ func runWorker(ctx context.Context, logger, listenerLogger *slog.Logger, client 
 	defer shutdownCancel()
 	scaler.Shutdown(shutdownCtx)
 
-	if !errors.Is(err, context.Canceled) {
-		return fmt.Errorf("runner %s: listener: %w", name, err)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			returnErr = fmt.Errorf("runner %s: listener: %w", name, err)
+		}
 	}
-	return nil
+	return returnErr
 }
 
 func createProvisioner(logger *slog.Logger, runner *outrunner.RunnerConfig) (outrunner.Provisioner, error) {
@@ -262,7 +313,7 @@ func createProvisioner(logger *slog.Logger, runner *outrunner.RunnerConfig) (out
 			Socket: runner.Libvirt.Socket,
 		})
 	case "tart":
-		return tart.New(logger.WithGroup("tart"), runner.Group != ""), nil
+		return tart.New(logger.WithGroup("tart")), nil
 	default:
 		return nil, fmt.Errorf("unknown provider type %q", runner.ProviderType())
 	}
