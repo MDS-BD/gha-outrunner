@@ -326,7 +326,7 @@ func (g *GroupScheduler) finishPoll(name string, poll *groupPoll, msg *scaleset.
 	if msg != nil && msg.Statistics != nil {
 		p.demand = max(0, msg.Statistics.TotalAssignedJobs)
 	}
-	assigned := msg != nil && len(msg.JobAssignedMessages) > 0
+	assigned := msg != nil && (len(msg.JobAssignedMessages) > 0 || len(msg.JobAvailableMessages) > 0)
 	holder := len(g.order) > 0 && g.order[g.pollTurn%len(g.order)] == name
 	// A poll capped at existing demand cannot reveal another queued job.
 	// Keep the turn until the pool has actually offered spare capacity.
@@ -382,4 +382,8 @@ func (c *GroupMessageClient) GetMessage(ctx context.Context, lastMessageID, _ in
 
 func (c *GroupMessageClient) DeleteMessage(ctx context.Context, messageID int) error {
 	return c.inner.DeleteMessage(ctx, messageID)
+}
+
+func (c *GroupMessageClient) AcquireJobs(ctx context.Context, requestIDs []int64) ([]int64, error) {
+	return c.inner.AcquireJobs(ctx, requestIDs)
 }

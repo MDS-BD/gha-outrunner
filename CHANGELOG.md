@@ -4,6 +4,8 @@
 
 ### Fixes
 
+- Upgrade actions/scaleset from 0.2.0 to 0.4.0, forwarding job acquisition through grouped listeners and preserving intentional poll-cancellation log levels.
+
 - Retain a pool's discovery turn until it offers capacity above its existing demand, preventing an idle peer from indefinitely reserving a slot freed by job cancellation.
 - Interrupt and reissue grouped long polls when their effective capacity offer changes, while retaining unacknowledged reservations and leaving ungrouped polling unchanged.
 - Avoid interrupting discovery-only capacity decreases while idle, and classify intentional grouped poll cancellations as DEBUG rather than HTTP errors without hiding genuine failures.

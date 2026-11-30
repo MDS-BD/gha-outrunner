@@ -80,6 +80,10 @@ func (c *blockingMessageClient) GetMessage(ctx context.Context, lastMessageID, c
 }
 func (c *blockingMessageClient) DeleteMessage(context.Context, int) error { return nil }
 
+func (c *blockingMessageClient) AcquireJobs(_ context.Context, requestIDs []int64) ([]int64, error) {
+	return requestIDs, nil
+}
+
 func (c *blockingMessageClient) Session() scaleset.RunnerScaleSetSession {
 	return scaleset.RunnerScaleSetSession{
 		Statistics: &scaleset.RunnerScaleSetStatistic{TotalAssignedJobs: int(c.demand.Load())},

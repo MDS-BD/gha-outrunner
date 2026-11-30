@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/actions/scaleset"
 	"github.com/hashicorp/go-retryablehttp"
 )
 
@@ -26,6 +27,12 @@ func TestGroupedPollRetryLoggerClassifiesStaleHTTPRequests(t *testing.T) {
 	client := newGroupedPollRetryClient(logger)
 	client.RetryMax = 0
 	client.HTTPClient.Timeout = time.Second
+	if _, err := scaleset.NewClientWithPersonalAccessToken(scaleset.NewClientWithPersonalAccessTokenConfig{
+		GitHubConfigURL:     "https://github.com/owner/repo",
+		PersonalAccessToken: "pat",
+	}, scaleset.WithRetryableHTTPClint(client), scaleset.WithLogger(client.Logger.(*slog.Logger))); err != nil {
+		t.Fatal(err)
+	}
 
 	staleCtx, staleCancel := context.WithCancelCause(context.Background())
 	staleReq, err := retryablehttp.NewRequest(http.MethodGet, server.URL, nil)

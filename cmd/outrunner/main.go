@@ -252,8 +252,7 @@ func runWorker(ctx context.Context, logger, listenerLogger *slog.Logger, client 
 
 	var sessionOptions []scaleset.HTTPOption
 	if group != nil {
-		sessionOptions = append(sessionOptions, scaleset.WithLogger(listenerLogger.WithGroup("listener.http")))
-		sessionOptions = append(sessionOptions, outrunner.GroupedPollHTTPOption(listenerLogger.WithGroup("listener.http")))
+		sessionOptions = outrunner.GroupedPollHTTPOption(listenerLogger.WithGroup("listener.http"))
 	} else {
 		sessionOptions = outrunner.GitHubHTTPOptions(listenerLogger.WithGroup("listener.http"))
 	}
