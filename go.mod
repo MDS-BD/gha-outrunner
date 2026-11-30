@@ -1,4 +1,4 @@
-module github.com/NetwindHQ/gha-outrunner
+module github.com/MDS-BD/gha-outrunner
 
 go 1.27.3
 

@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"strings"
 
-	outrunner "github.com/NetwindHQ/gha-outrunner"
+	outrunner "github.com/MDS-BD/gha-outrunner"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"

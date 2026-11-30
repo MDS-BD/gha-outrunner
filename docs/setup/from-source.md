@@ -5,7 +5,7 @@
 Requires Go 1.27.3+.
 
 ```bash
-go install github.com/NetwindHQ/gha-outrunner/cmd/outrunner@latest
+go install github.com/MDS-BD/gha-outrunner/cmd/outrunner@latest
 ```
 
 This installs the `outrunner` binary to your `$GOPATH/bin`. No systemd service or default config is created.

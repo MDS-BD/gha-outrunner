@@ -5,11 +5,12 @@ This guide sets up outrunner with Docker. Make sure Docker is installed before c
 ## 1. Install outrunner
 
 ```bash
-curl -LO https://github.com/NetwindHQ/gha-outrunner/releases/download/v1.2.0/outrunner_1.2.0_linux_amd64.deb
-sudo dpkg -i outrunner_1.2.0_linux_amd64.deb
+VERSION=1.2.0 # replace with the latest release version
+curl -fLO "https://github.com/MDS-BD/gha-outrunner/releases/download/v${VERSION}/outrunner_${VERSION}_linux_amd64.deb"
+sudo dpkg -i "outrunner_${VERSION}_linux_amd64.deb"
 ```
 
-This installs the binary, systemd service, and a default config at `/etc/outrunner/config.yml`. It also adds the apt repository at `pkg.netwind.pl` so future updates arrive via `apt upgrade`.
+This installs the binary, systemd service, and a default config at `/etc/outrunner/config.yml`. The package does not add or configure any package repository; download future releases from the public [GitHub Releases](https://github.com/MDS-BD/gha-outrunner/releases) page.
 
 Add the outrunner user to the docker group so it can access the Docker socket:
 
@@ -17,29 +18,8 @@ Add the outrunner user to the docker group so it can access the Docker socket:
 sudo usermod -aG docker outrunner
 ```
 
-To skip the automatic repo setup and add it manually:
-
-```bash
-OUTRUNNER_NO_REPO=1 sudo dpkg -i outrunner_1.2.0_linux_amd64.deb
-
-sudo mkdir -p /etc/apt/keyrings
-curl -fsSL https://pkg.netwind.pl/NetwindHQ/gha-outrunner/public.key \
-  -o /etc/apt/keyrings/outrunner.asc
-sudo tee /etc/apt/sources.list.d/outrunner.sources <<EOF
-Types: deb
-URIs: https://pkg.netwind.pl/NetwindHQ/gha-outrunner
-Suites: stable
-Components: main
-Signed-By: /etc/apt/keyrings/outrunner.asc
-EOF
-```
-
 ## 2. Create a GitHub PAT
-
-Go to [github.com/settings/tokens?type=beta](https://github.com/settings/tokens?type=beta) and create a fine-grained token:
-
 - **Token name:** outrunner
-- **Resource owner:** Your user or organization
 - **Repository access:** Select the repository you want to use
 - **Permissions:** Administration -> Read and write
 

@@ -5,8 +5,8 @@ This guide sets up outrunner with Docker. You'll need Docker running via Colima,
 ## 1. Install outrunner
 
 ```bash
-brew tap NetwindHQ/tap
-brew install outrunner
+brew tap MDS-BD/tools
+brew install --cask mds-bd/tools/outrunner
 ```
 
 ## 2. Create a GitHub PAT

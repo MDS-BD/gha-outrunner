@@ -13,7 +13,7 @@ import (
 	"text/template"
 	"time"
 
-	outrunner "github.com/NetwindHQ/gha-outrunner"
+	outrunner "github.com/MDS-BD/gha-outrunner"
 
 	golibvirt "github.com/digitalocean/go-libvirt"
 	"github.com/digitalocean/go-libvirt/socket/dialers"

@@ -1,6 +1,6 @@
 [Unit]
 Description=outrunner - ephemeral GitHub Actions runners
-Documentation=https://github.com/NetwindHQ/gha-outrunner
+Documentation=https://github.com/MDS-BD/gha-outrunner
 After=network-online.target docker.service libvirtd.service
 Wants=network-online.target
 

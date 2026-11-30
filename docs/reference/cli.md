@@ -4,23 +4,23 @@
 
 ```bash
 # macOS
-brew tap NetwindHQ/tap
-brew install outrunner
+brew tap MDS-BD/tools
+brew install --cask mds-bd/tools/outrunner
 
-# Ubuntu / Debian (automatically adds apt repo for future updates)
-curl -LO https://github.com/NetwindHQ/gha-outrunner/releases/latest/download/outrunner_amd64.deb
-sudo dpkg -i outrunner_amd64.deb
+# Ubuntu / Debian
+VERSION=1.2.0 # replace with the latest release version
+curl -fLO "https://github.com/MDS-BD/gha-outrunner/releases/download/v${VERSION}/outrunner_${VERSION}_linux_amd64.deb"
+sudo dpkg -i "outrunner_${VERSION}_linux_amd64.deb"
 
 # Fedora / RHEL
-sudo dnf config-manager addrepo \
-  --from-repofile=https://pkg.netwind.pl/NetwindHQ/gha-outrunner/outrunner.repo
-sudo dnf install outrunner
+curl -fLO "https://github.com/MDS-BD/gha-outrunner/releases/download/v${VERSION}/outrunner_${VERSION}_linux_amd64.rpm"
+sudo dnf install "./outrunner_${VERSION}_linux_amd64.rpm"
 
 # From source
-go install github.com/NetwindHQ/gha-outrunner/cmd/outrunner@latest
+go install github.com/MDS-BD/gha-outrunner/cmd/outrunner@latest
 ```
 
-The deb package automatically sets up the apt repository at `pkg.netwind.pl` so future updates arrive via `apt upgrade`. To skip this, install with `OUTRUNNER_NO_REPO=1 dpkg -i outrunner_*.deb`.
+The deb package installs the binary, systemd service, and default configuration; it does not subscribe the machine to an apt repository.
 
 ## Usage
 

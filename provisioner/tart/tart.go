@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	outrunner "github.com/NetwindHQ/gha-outrunner"
+	outrunner "github.com/MDS-BD/gha-outrunner"
 )
 
 const (

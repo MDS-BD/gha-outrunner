@@ -8,5 +8,10 @@
 # Test configs (user-specific)
 test-*.yml
 
-# goreleaser
 /dist/
+*.p12
+*.p8
+LICENSES/
+THIRD-PARTY-NOTICES
+PROVENANCE.txt
+release-license-inventory.csv

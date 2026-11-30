@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	outrunner "github.com/NetwindHQ/gha-outrunner"
+	outrunner "github.com/MDS-BD/gha-outrunner"
 )
 
 func TestRenderDomainXML(t *testing.T) {

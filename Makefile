@@ -1,4 +1,7 @@
-.PHONY: build test lint clean
+.PHONY: build test lint clean audit-release-licenses
+
+audit-release-licenses:
+	scripts/audit-release-licenses.sh
 
 build:
 	go build -o outrunner ./cmd/outrunner

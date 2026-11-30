@@ -1,132 +1,64 @@
 # Release Pipeline
 
-This document describes how outrunner releases are built, signed, and distributed.
+This project is a public fork published as `MDS-BD/gha-outrunner`. It retains the `outrunner` binary and Linux system packages. GoReleaser publishes anonymous public GitHub release downloads and updates the `MDS-BD/tools` Homebrew cask in `MDS-BD/homebrew-tools`.
 
-## Overview
+## Release workflow
 
-Pushing a version tag (`v*`) triggers the release workflow which:
+Pushing a semantic-version tag (`v*`) runs `.github/workflows/release.yml`:
 
-1. Builds binaries for Linux (amd64, arm64) and macOS (arm64)
-2. Packages deb and rpm with signed GPG signatures
-3. Signs the checksums file
-4. Creates a GitHub Release with all artifacts
-5. Updates the Homebrew formula in `NetwindHQ/homebrew-tap`
+1. Checks out the exact source revision, installs the Go version from `go.mod`, verifies dependencies, and records the actual compiler.
+2. Generates per-target dependency/license inventories, complete dependency and Go runtime/vendor license bundles, third-party notices, and version-specific provenance.
+3. Builds `outrunner` for macOS arm64, Linux amd64, and Linux arm64. Linux also receives deb and rpm packages; no Debian repository is added or subscribed by package installation.
+4. Signs the macOS binary with the configured Developer ID Application certificate and submits it for Apple notarization; publishes release assets and checksums.
+5. Mints a separate, short-lived GitHub App token scoped to `MDS-BD/homebrew-tools` and asks GoReleaser to update `Casks/outrunner.rb` on the tap's main branch. End users download release files anonymously; publisher credentials are never required by the cask.
 
-## Signing
+The release preparation script requires `go-licenses` version `v1.6.0` to be available from the Go module proxy. It compares all three target dependency closures and fails rather than emitting mismatched or missing license evidence. Review every generated scanner report and notice, including assembly warnings, before releasing; automation is not a legal determination.
 
-All release artifacts are signed with a GPG ed25519 key. The master key is kept offline; only the signing subkey is used in CI.
+## Required publisher configuration
 
-**Key locations:**
+Configure the following repository secrets before the first release:
 
-| Secret | Where | Purpose |
-|--------|-------|---------|
-| `GPG_SIGNING_KEY` | GitHub repo secrets | Signing subkey (ci-signing-key.asc) - signs deb, rpm, and checksums |
-| `GPG_FINGERPRINT` | GitHub repo secrets | Signing subkey fingerprint - used by GoReleaser for checksums signing |
-| `GPG_PRIVATE_KEY` | Cloudflare Workers secrets (pkg worker) | Same signing subkey - used by reprox to sign repo metadata |
+| Secret | Purpose |
+| --- | --- |
+| `TAP_APP_ID` | GitHub App client ID for a GitHub App installed on `MDS-BD/homebrew-tools` only. |
+| `TAP_APP_PRIVATE_KEY` | App private key; the generated installation token requires only `contents: write` on the tap repository. |
+| `MACOS_SIGN_P12` | Base64-encoded authorized Developer ID Application `.p12` certificate. |
+| `MACOS_SIGN_PASSWORD` | Password for that signing certificate. |
+| `MACOS_NOTARY_ISSUER_ID` | App Store Connect issuer UUID for the authorized signing account. |
+| `MACOS_NOTARY_KEY_ID` | App Store Connect API key ID. |
+| `MACOS_NOTARY_KEY` | Base64-encoded App Store Connect `.p8` API key. |
+| `GPG_SIGNING_KEY` | Existing package/checksum signing subkey export. |
+| `GPG_FINGERPRINT` | Fingerprint matching that checksum-signing subkey. |
 
-The master key and a backup of the public key are stored offline on an air-gapped USB drive. The revocation certificate can be regenerated from the master key.
+`GITHUB_TOKEN` is supplied by GitHub Actions with source-repository `contents: write`. The macOS certificate and notarization credentials must belong to an owner-authorized Developer ID / App Store Connect account; the repository does not assert an identity. Configure these secrets before tagging so macOS artifacts cannot bypass signing/notarization.
 
-**What gets signed:**
+## Release audit and local preparation
 
-- **deb packages**: embedded GPG signature via debsign (verified by apt)
-- **rpm packages**: embedded GPG signature via rpmsign (verified by dnf)
-- **checksums.txt**: detached GPG signature (checksums.txt.sig)
-- **apt repo metadata**: InRelease, Release.gpg (signed by reprox using the same key)
-- **rpm repo metadata**: repomd.xml.asc (signed by reprox using the same key)
+Run from the repository root with the Go version selected using `go-version-file: go.mod`, plus `jq`, `tar`, and network access for the pinned scanner/dependencies:
 
-## Distribution Channels
-
-### GitHub Releases
-
-All artifacts (tar.gz, deb, rpm, checksums) are uploaded to GitHub Releases by GoReleaser.
-
-### apt (Debian/Ubuntu)
-
-Served by [reprox](https://github.com/leoherzog/reprox) running as a Cloudflare Worker at `pkg.netwind.pl`. Reprox reads GitHub Releases and generates compliant apt repo metadata on the fly. Packages are redirected to GitHub's CDN.
-
-- Repo URL: `https://pkg.netwind.pl/NetwindHQ/gha-outrunner`
-- Public key: `https://pkg.netwind.pl/NetwindHQ/gha-outrunner/public.key`
-
-The deb postinstall script automatically adds the apt source and imports the GPG key, so future updates come through `apt upgrade`. Users can skip this with `OUTRUNNER_NO_REPO=1`.
-
-### rpm (Fedora/RHEL/CentOS)
-
-Same reprox instance generates rpm repodata. Users add the repo manually before installing:
-
-```bash
-sudo dnf config-manager addrepo --from-repofile=https://pkg.netwind.pl/NetwindHQ/gha-outrunner/outrunner.repo
-sudo dnf install outrunner
+```sh
+go version
+go env GOVERSION GOROOT GOTOOLCHAIN GOOS GOARCH
+go mod verify
+make audit-release-licenses
+goreleaser check
+goreleaser release --snapshot --clean --skip=publish,notarize,sign,nfpm
 ```
 
-dnf auto-imports the GPG key on first install.
+This credential-free snapshot validates binaries, archives, checksums, and cask generation. Signed deb/rpm packaging and macOS signing/notarization require publisher credentials and separate verification before release.
 
-### Homebrew (macOS/Linux)
+Review `release-license-inventory.csv`, `THIRD-PARTY-NOTICES`, `LICENSES/`, and `PROVENANCE.txt`. Inspect target archives, packages, checksums, `go version -m` build details and full license contents before creating a tag. The generated dependency inventory records the module version and license source URL; each target is audited separately; actual Go vendor runtime modules and notice files are pinned to the compiler's `GOROOT` and retained in the license bundle. Refresh all evidence after dependency, source, entrypoint, target or compiler changes.
 
-The release workflow runs `scripts/update-homebrew.sh` which updates the formula in `NetwindHQ/homebrew-tap` via the GitHub API. It updates the version and SHA256 checksums for all three archive variants.
+For anonymous end-user installation on macOS:
 
-Requires the `TAP_GITHUB_TOKEN` secret with write access to the homebrew-tap repo.
-
-## How to Release
-
-### Release candidate
-
-```bash
-git tag v1.0.1-rc1
-git push origin v1.0.1-rc1
+```sh
+brew tap MDS-BD/tools
+brew install --cask mds-bd/tools/outrunner
+outrunner --help
+codesign -dv --verbose=2 "$(command -v outrunner)" 2>&1
+spctl --assess --type execute -vv "$(command -v outrunner)"
 ```
 
-RC tags trigger the full pipeline including Homebrew updates. Test the artifacts before tagging the final release. Delete RC releases and tags after the final release.
+An artifact snapshot is not a release, notarization result, anonymous-download verification, or successful tap write. Record these publisher-side results independently. Never remove Gatekeeper quarantine as a substitute for valid signature and notarization.
 
-### Final release
-
-```bash
-git tag v1.0.1
-git push origin v1.0.1
-```
-
-### Clean up old RCs
-
-```bash
-# Delete RC releases and tags
-for tag in $(gh release list --json tagName --jq '.[].tagName' | grep rc); do
-  gh release delete "$tag" --yes
-  git push origin ":refs/tags/$tag"
-  git tag -d "$tag"
-done
-```
-
-Note: reprox caches release metadata for 24 hours. Bust the cache after cleanup:
-
-```
-https://pkg.netwind.pl/NetwindHQ/gha-outrunner/dists/stable/InRelease?cache=false
-https://pkg.netwind.pl/NetwindHQ/gha-outrunner/repodata/primary.xml.gz?cache=false
-```
-
-## Infrastructure
-
-### reprox (pkg.netwind.pl)
-
-- Runs as Cloudflare Worker `pkg` in the Netwind account
-- Source: `NetwindHQ/pkg` (fork of [leoherzog/reprox](https://github.com/leoherzog/reprox))
-- Restricted to `NetwindHQ` repos via `ALLOWED_OWNERS` env var
-- Paid Workers plan for higher subrequest limits (needed for repos with many releases)
-- Secrets: `GPG_PRIVATE_KEY`, `GITHUB_TOKEN`
-
-### Homebrew tap
-
-- Repo: `NetwindHQ/homebrew-tap`
-- Formula: `Formula/outrunner.rb`
-- Updated automatically by the release workflow via `scripts/update-homebrew.sh`
-
-## Subkey Rotation
-
-When the signing subkey expires (2-year validity):
-
-1. Boot the air-gapped machine with the master key backup
-2. Import the master key: `gpg --import master-key.asc`
-3. Add a new signing subkey: `gpg --quick-add-key <MASTER_FINGERPRINT> ed25519 sign 2y`
-4. Export the new subkey: `gpg --armor --export-secret-subkeys > ci-signing-key.asc`
-5. Export the updated public key: `gpg --armor --export > public-key.asc`
-6. Update secrets: `GPG_SIGNING_KEY` in GitHub, `GPG_PRIVATE_KEY` in Cloudflare
-7. Update `GPG_FINGERPRINT` in GitHub if the subkey fingerprint changed
-8. Back up the updated master key
+For canonical legal-audit, archive-inspection, anonymous download, and consumer verification requirements, use the [MDS-BD tap publication playbook](https://github.com/MDS-BD/homebrew-tools/blob/main/PUBLISHING.md).

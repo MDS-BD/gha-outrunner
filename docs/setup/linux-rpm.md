@@ -2,20 +2,13 @@
 
 This guide sets up outrunner with Docker. Make sure Docker is installed before continuing. For other backends, see the [backend guides](#next-steps) after completing setup.
 
-## 1. Add the repository
+## 1. Download and install outrunner
 
 ```bash
-sudo dnf config-manager addrepo \
-  --from-repofile=https://pkg.netwind.pl/NetwindHQ/gha-outrunner/outrunner.repo
+VERSION=1.2.0 # replace with the latest release version
+curl -fLO "https://github.com/MDS-BD/gha-outrunner/releases/download/v${VERSION}/outrunner_${VERSION}_linux_amd64.rpm"
+sudo dnf install "./outrunner_${VERSION}_linux_amd64.rpm"
 ```
-
-## 2. Install outrunner
-
-```bash
-sudo dnf install outrunner
-```
-
-dnf will ask you to import the GPG key on first install. Verify the fingerprint and accept.
 
 This installs the binary, systemd service, and a default config at `/etc/outrunner/config.yml`.
 
@@ -25,8 +18,7 @@ Add the outrunner user to the docker group so it can access the Docker socket:
 sudo usermod -aG docker outrunner
 ```
 
-## 3. Create a GitHub PAT
-
+## 2. Create a GitHub PAT
 Go to [github.com/settings/tokens?type=beta](https://github.com/settings/tokens?type=beta) and create a fine-grained token:
 
 - **Token name:** outrunner
@@ -34,7 +26,7 @@ Go to [github.com/settings/tokens?type=beta](https://github.com/settings/tokens?
 - **Repository access:** Select the repository you want to use
 - **Permissions:** Administration -> Read and write
 
-## 4. Set up the token
+## 3. Set up the token
 
 The simplest option is a token file:
 
@@ -67,7 +59,7 @@ sudo chmod 600 /etc/outrunner/env
 sudo chown outrunner:outrunner /etc/outrunner/env
 ```
 
-## 5. Edit the config
+## 4. Edit the config
 
 Edit `/etc/outrunner/config.yml` - set the `url` to your repository or organization and uncomment the `runners` section:
 
@@ -84,7 +76,7 @@ runners:
 
 See the [configuration reference](../reference/configuration.md) for all options.
 
-## 6. Start the service
+## 5. Start the service
 
 ```bash
 sudo systemctl enable --now outrunner
@@ -93,7 +85,7 @@ sudo journalctl -u outrunner -f
 
 You should see outrunner connect and start listening for jobs.
 
-## 7. Run a test workflow
+## 6. Run a test workflow
 
 In your GitHub repository, create `.github/workflows/test-outrunner.yml`:
 

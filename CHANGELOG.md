@@ -76,9 +76,8 @@ First stable release.
 ### Packaging
 
 - Signed deb and rpm packages via GoReleaser
-- Homebrew formula (`brew install NetwindHQ/tap/outrunner`)
-- apt repository at `pkg.netwind.pl` with automatic setup on deb install
-- rpm repository at `pkg.netwind.pl` for `dnf config-manager addrepo`
+- Homebrew cask (`brew install --cask mds-bd/tools/outrunner`)
+- Direct public GitHub release downloads for deb and rpm packages; installs do not subscribe to package repositories
 - systemd service unit with security hardening
 - Default config template with quick-setup instructions
 

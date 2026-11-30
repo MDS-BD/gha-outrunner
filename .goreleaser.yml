@@ -1,37 +1,42 @@
 version: 2
+project_name: gha-outrunner
 
 builds:
-  - main: ./cmd/outrunner
+  - id: outrunner
+    main: ./cmd/outrunner
     binary: outrunner
-    ldflags:
-      - -s -w -X main.version={{.Version}}
+    tool: go
     env:
       - CGO_ENABLED=0
-    goos:
-      - linux
-      - darwin
-    goarch:
-      - amd64
-      - arm64
+      - GOFLAGS=-mod=readonly
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
     ignore:
       - goos: darwin
         goarch: amd64
+    ldflags:
+      - -s -w -X main.version={{.Version}}
 
 archives:
-  - name_template: "outrunner_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
-    formats:
-      - tar.gz
+  - formats: [tar.gz]
+    id: outrunner
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+      - THIRD-PARTY-NOTICES
+      - LICENSES/**
+      - PROVENANCE.txt
+      - release-license-inventory.csv
 
 nfpms:
   - package_name: outrunner
-    maintainer: NetwindHQ <https://github.com/NetwindHQ>
-    vendor: NetwindHQ
-    homepage: https://github.com/NetwindHQ/gha-outrunner
+    maintainer: MDS-BD
+    vendor: MDS-BD
+    homepage: https://github.com/MDS-BD/gha-outrunner
     description: Ephemeral GitHub Actions runners, no Kubernetes required
     license: MIT
-    formats:
-      - deb
-      - rpm
+    formats: [deb, rpm]
     bindir: /usr/bin
     contents:
       - src: packaging/outrunner.service
@@ -45,16 +50,23 @@ nfpms:
           mode: 0750
           owner: outrunner
           group: outrunner
+      - src: LICENSE
+        dst: /usr/share/doc/outrunner/LICENSE
+      - src: README.md
+        dst: /usr/share/doc/outrunner/README.md
+      - src: release-license-inventory.csv
+        dst: /usr/share/doc/outrunner/release-license-inventory.csv
+      - src: PROVENANCE.txt
+        dst: /usr/share/doc/outrunner/PROVENANCE.txt
+      - src: THIRD-PARTY-NOTICES
+        dst: /usr/share/doc/outrunner/THIRD-PARTY-NOTICES
+      - src: LICENSES/
+        dst: /usr/share/doc/outrunner/LICENSES
+        type: tree
     scripts:
       preinstall: scripts/preinstall.sh
+      postinstall: scripts/postinstall-rpm.sh
       preremove: scripts/preremove.sh
-    overrides:
-      deb:
-        scripts:
-          postinstall: scripts/postinstall-deb.sh
-      rpm:
-        scripts:
-          postinstall: scripts/postinstall-rpm.sh
     deb:
       signature:
         key_file: /tmp/gpg-signing-key.asc
@@ -62,9 +74,13 @@ nfpms:
       signature:
         key_file: /tmp/gpg-signing-key.asc
 
-checksum:
-  name_template: "checksums.txt"
+release:
+  github:
+    owner: MDS-BD
+    name: gha-outrunner
 
+checksum:
+  name_template: checksums.txt
 signs:
   - artifacts: checksum
     args:
@@ -75,6 +91,36 @@ signs:
       - "${signature}"
       - "--detach-sign"
       - "${artifact}"
+
+homebrew_casks:
+  - name: outrunner
+    ids: [outrunner]
+    binaries: [outrunner]
+    homepage: https://github.com/MDS-BD/gha-outrunner
+    description: Ephemeral GitHub Actions runners, no Kubernetes required
+    repository:
+      owner: MDS-BD
+      name: homebrew-tools
+      branch: main
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    directory: Casks
+    url:
+      template: "https://github.com/MDS-BD/gha-outrunner/releases/download/{{ .Tag }}/{{ .ArtifactName }}"
+    commit_msg_template: "feat: {{ .ProjectName }} {{ .Tag }}"
+
+notarize:
+  macos:
+    - enabled: true
+      ids: [outrunner]
+      sign:
+        certificate: "{{ .Env.MACOS_SIGN_P12 }}"
+        password: "{{ .Env.MACOS_SIGN_PASSWORD }}"
+      notarize:
+        issuer_id: "{{ .Env.MACOS_NOTARY_ISSUER_ID }}"
+        key_id: "{{ .Env.MACOS_NOTARY_KEY_ID }}"
+        key: "{{ .Env.MACOS_NOTARY_KEY }}"
+        wait: true
+        timeout: 20m
 
 changelog:
   disable: true

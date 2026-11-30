@@ -51,14 +51,14 @@ Provisioner backends (docker/libvirt/tart) are intentionally not unit-tested —
 
 The default config template exists in two places that must stay in sync:
 - `packaging/config.yml` — bundled in deb/rpm packages, installed to `/etc/outrunner/config.yml`
-- `NetwindHQ/homebrew-tap` repo → `Formula/outrunner.rb` — generates config on `brew install`
+- `MDS-BD/homebrew-tools` → generated cask adds no project-specific configuration
 
 Other packaging files:
 - `packaging/outrunner.service` — systemd unit
-- `scripts/postinstall.sh` / `scripts/preremove.sh` — deb/rpm lifecycle scripts
-- `scripts/update-homebrew.sh` — called by release workflow to update the Homebrew formula
+- `scripts/postinstall-rpm.sh` — RPM systemd reload hook
+- `scripts/preinstall.sh` / `scripts/preremove.sh` — system user and service lifecycle scripts
 
-When modifying config schema, update: `config.go`, `packaging/config.yml`, `examples/`, and the Homebrew formula.
+When modifying config schema, update: `config.go`, `packaging/config.yml`, `examples/`, and documentation.
 
 ## Code Style
 
@@ -70,4 +70,4 @@ When modifying config schema, update: `config.go`, `packaging/config.yml`, `exam
 ## CI/CD
 
 - **CI** (`.github/workflows/ci.yml`): build, test, vet, lint on push/PR to main (Go 1.27.3)
-- **Release** (`.github/workflows/release.yml`): GoReleaser on version tags, produces binaries + deb/rpm packages, updates Homebrew formula
+- **Release** (`.github/workflows/release.yml`): GoReleaser on version tags, builds fork releases, signs/notarizes macOS binary, updates MDS-BD/homebrew-tools cask

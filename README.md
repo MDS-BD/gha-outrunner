@@ -1,8 +1,8 @@
 # gha-outrunner
 
-[![CI](https://github.com/NetwindHQ/gha-outrunner/actions/workflows/ci.yml/badge.svg)](https://github.com/NetwindHQ/gha-outrunner/actions/workflows/ci.yml)
-[![Release](https://github.com/NetwindHQ/gha-outrunner/actions/workflows/release.yml/badge.svg)](https://github.com/NetwindHQ/gha-outrunner/actions/workflows/release.yml)
-[![Go Report Card](https://goreportcard.com/badge/github.com/NetwindHQ/gha-outrunner)](https://goreportcard.com/report/github.com/NetwindHQ/gha-outrunner)
+[![CI](https://github.com/MDS-BD/gha-outrunner/actions/workflows/ci.yml/badge.svg)](https://github.com/MDS-BD/gha-outrunner/actions/workflows/ci.yml)
+[![Release](https://github.com/MDS-BD/gha-outrunner/actions/workflows/release.yml/badge.svg)](https://github.com/MDS-BD/gha-outrunner/actions/workflows/release.yml)
+[![Go Report Card](https://goreportcard.com/badge/github.com/MDS-BD/gha-outrunner)](https://goreportcard.com/report/github.com/MDS-BD/gha-outrunner)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Ephemeral GitHub Actions runners, no Kubernetes required.
@@ -38,7 +38,7 @@ Install outrunner for your platform:
 
 Each guide gets you to a working Docker runner in minutes.
 
-All packages and binaries are on the [Releases](https://github.com/NetwindHQ/gha-outrunner/releases) page.
+All packages and binaries are on the [Releases](https://github.com/MDS-BD/gha-outrunner/releases) page.
 
 ## Going Further
 
@@ -67,7 +67,7 @@ All packages and binaries are on the [Releases](https://github.com/NetwindHQ/gha
 
 - [delo.so](https://delo.so) - Desktop, offline-first CAD for makers. Uses outrunner for CI, build and test pipelines.
 
-Using outrunner? [Open a PR](https://github.com/NetwindHQ/gha-outrunner/edit/main/README.md) to add your project.
+Using outrunner? [Open a PR](https://github.com/MDS-BD/gha-outrunner/edit/main/README.md) to add your project.
 
 ## Author
 

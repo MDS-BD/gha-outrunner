@@ -25,8 +25,28 @@ jobs:
 
       - name: Import GPG signing key
         run: |
-          echo "${{ secrets.GPG_SIGNING_KEY }}" | gpg --batch --import
-          echo "${{ secrets.GPG_SIGNING_KEY }}" > /tmp/gpg-signing-key.asc
+          printf '%s' "$GPG_SIGNING_KEY" | gpg --batch --import
+          printf '%s' "$GPG_SIGNING_KEY" > /tmp/gpg-signing-key.asc
+        env:
+          GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
+
+      - name: Record selected Go toolchain
+        run: go version && go env GOVERSION GOROOT GOTOOLCHAIN
+
+      - name: Verify committed dependencies
+        run: go mod verify
+
+      - name: Generate release license bundle and provenance
+        run: scripts/audit-release-licenses.sh
+
+      - uses: actions/create-github-app-token@v3
+        id: tap-token
+        with:
+          client-id: ${{ secrets.TAP_APP_ID }}
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: MDS-BD
+          repositories: homebrew-tools
+          permission-contents: write
 
       - uses: goreleaser/goreleaser-action@v7
         with:
@@ -34,11 +54,10 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ steps.tap-token.outputs.token }}
           GPG_FINGERPRINT: ${{ secrets.GPG_FINGERPRINT }}
-
-      - name: Update Homebrew formula
-        run: scripts/update-homebrew.sh
-        env:
-          VERSION: ${{ github.ref_name }}
-          CHECKSUMS_FILE: dist/checksums.txt
-          GH_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
