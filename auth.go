@@ -47,11 +47,12 @@ func (app *AppConfig) loadPrivateKey() (string, error) {
 	defer app.privateKeyMu.Unlock()
 	if !app.privateKeyRead {
 		data, err := os.ReadFile(app.PrivateKeyFile)
-		if err != nil {
+		switch {
+		case err != nil:
 			app.privateKeyErr = fmt.Errorf("read app private key file: %w", err)
-		} else if !validRSAPrivateKey(data) {
+		case !validRSAPrivateKey(data):
 			app.privateKeyErr = fmt.Errorf("app private key file does not contain a valid RSA private key")
-		} else {
+		default:
 			app.privateKey = string(data)
 		}
 		app.privateKeyRead = true

@@ -513,7 +513,6 @@ runners:
 	}
 }
 
-
 func TestResolveToken(t *testing.T) {
 	t.Run("flag takes precedence", func(t *testing.T) {
 		token, err := ResolveToken("flag-token", &Config{TokenFile: "/nonexistent"})

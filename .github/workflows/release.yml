@@ -20,15 +20,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Install package signing tools
-        run: sudo apt-get update && sudo apt-get install -y rpm devscripts
-
-      - name: Import GPG signing key
-        run: |
-          printf '%s' "$GPG_SIGNING_KEY" | gpg --batch --import
-          printf '%s' "$GPG_SIGNING_KEY" > /tmp/gpg-signing-key.asc
-        env:
-          GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
 
       - name: Record selected Go toolchain
         run: go version && go env GOVERSION GOROOT GOTOOLCHAIN
@@ -51,7 +42,8 @@ jobs:
       - uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"
-          args: release --clean
+          # Keep packaging/signing configuration for later; no GPG key is required while paused.
+          args: release --clean --skip=nfpm,sign
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ steps.tap-token.outputs.token }}

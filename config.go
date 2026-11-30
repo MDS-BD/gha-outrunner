@@ -13,8 +13,8 @@ import (
 type Config struct {
 	URL           string                  `yaml:"url"`
 	TokenFile     string                  `yaml:"token_file"`
-	App       *AppConfig              `yaml:"app,omitempty"`
-	Groups    map[string]RunnerGroup  `yaml:"groups,omitempty"`
+	App           *AppConfig              `yaml:"app,omitempty"`
+	Groups        map[string]RunnerGroup  `yaml:"groups,omitempty"`
 	RunnerGroupID *int                    `yaml:"runner_group_id,omitempty"`
 	Runners       map[string]RunnerConfig `yaml:"runners"`
 }
@@ -32,10 +32,10 @@ type RunnerGroup struct {
 type RunnerConfig struct {
 	URL           string        `yaml:"url,omitempty"`
 	TokenFile     string        `yaml:"token_file,omitempty"`
-	App        *AppConfig    `yaml:"app,omitempty"`
+	App           *AppConfig    `yaml:"app,omitempty"`
 	RunnerGroupID *int          `yaml:"runner_group_id,omitempty"`
 	Labels        []string      `yaml:"labels"`
-	Group      string        `yaml:"group,omitempty"`
+	Group         string        `yaml:"group,omitempty"`
 	MaxRunners    int           `yaml:"max_runners,omitempty"`
 	Docker        *DockerImage  `yaml:"docker,omitempty"`
 	Libvirt       *LibvirtImage `yaml:"libvirt,omitempty"`

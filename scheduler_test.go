@@ -209,7 +209,9 @@ func acknowledgeStartupAtZero(t *testing.T, pools ...*testPoolClient) {
 	for _, pool := range pools {
 		pending, capacity := beginConsumerPoll(t, pool)
 		if capacity != 0 {
-			completeConsumerPoll(t, pool, pending, nil, nil)
+			if err := completeConsumerPoll(t, pool, pending, nil, nil); err != nil {
+				t.Fatalf("complete unexpected startup poll: %v", err)
+			}
 			t.Fatalf("startup poll capacity = %d, want 0 until every pool acknowledges zero", capacity)
 		}
 		if err := completeConsumerPoll(t, pool, pending, pollMessage(0), nil); err != nil {
@@ -241,7 +243,9 @@ func TestGroupPollsZeroUntilEveryPoolAcknowledgesZero(t *testing.T) {
 
 	pending, capacity = beginConsumerPoll(t, a)
 	if capacity != 0 {
-		completeConsumerPoll(t, a, pending, nil, nil)
+		if err := completeConsumerPoll(t, a, pending, nil, nil); err != nil {
+			t.Fatalf("complete unexpected A poll: %v", err)
+		}
 		t.Fatalf("A capacity before B's successful zero acknowledgement = %d, want 0", capacity)
 	}
 	if err := completeConsumerPoll(t, a, pending, pollMessage(0), nil); err != nil {
@@ -250,7 +254,9 @@ func TestGroupPollsZeroUntilEveryPoolAcknowledgesZero(t *testing.T) {
 
 	pending, capacity = beginConsumerPoll(t, b)
 	if capacity != 0 {
-		completeConsumerPoll(t, b, pending, nil, nil)
+		if err := completeConsumerPoll(t, b, pending, nil, nil); err != nil {
+			t.Fatalf("complete unexpected B poll: %v", err)
+		}
 		t.Fatalf("B retry capacity = %d, want 0", capacity)
 	}
 	if err := completeConsumerPoll(t, b, pending, pollMessage(0), nil); err != nil {
@@ -259,7 +265,9 @@ func TestGroupPollsZeroUntilEveryPoolAcknowledgesZero(t *testing.T) {
 
 	pending, capacity = beginConsumerPoll(t, a)
 	if capacity == 0 {
-		completeConsumerPoll(t, a, pending, nil, nil)
+		if err := completeConsumerPoll(t, a, pending, nil, nil); err != nil {
+			t.Fatalf("complete unexpected A poll: %v", err)
+		}
 		t.Fatal("A received no offer after both pools acknowledged zero")
 	}
 	if err := completeConsumerPoll(t, a, pending, pollMessage(0), nil); err != nil {
@@ -280,7 +288,9 @@ func TestGroupCountsInFlightOfferBeforePollResponse(t *testing.T) {
 	b.deliverDemand(1)
 	bPending, bCapacity := beginConsumerPoll(t, b)
 	if bCapacity != 1 {
-		completeConsumerPoll(t, b, bPending, nil, nil)
+		if err := completeConsumerPoll(t, b, bPending, nil, nil); err != nil {
+			t.Fatalf("complete unexpected B poll: %v", err)
+		}
 		t.Fatalf("B offer while A's 2-slot poll is in flight = %d, want 1", bCapacity)
 	}
 	if err := completeConsumerPoll(t, b, bPending, pollMessage(1), nil); err != nil {
@@ -326,7 +336,9 @@ func TestGroupFailedDowngradeKeepsAcknowledgedReservation(t *testing.T) {
 
 	pending, capacity = beginConsumerPoll(t, b)
 	if capacity != 1 {
-		completeConsumerPoll(t, b, pending, nil, nil)
+		if err := completeConsumerPoll(t, b, pending, nil, nil); err != nil {
+			t.Fatalf("complete unexpected B poll: %v", err)
+		}
 		t.Fatalf("B offer after A's failed downgrade = %d, want 1 while A's old 2-slot reservation remains", capacity)
 	}
 	if err := completeConsumerPoll(t, b, pending, pollMessage(2), nil); err != nil {
@@ -357,7 +369,9 @@ func TestGroupAssignedResponseKeepsPollTurnAtomic(t *testing.T) {
 
 	pending, capacity = beginConsumerPoll(t, pools["b"])
 	if capacity != 0 {
-		completeConsumerPoll(t, pools["b"], pending, nil, nil)
+		if err := completeConsumerPoll(t, pools["b"], pending, nil, nil); err != nil {
+			t.Fatal(err)
+		}
 		t.Fatalf("B offer after A received an assignment = %d, want 0 while A keeps the poll turn", capacity)
 	}
 	if err := completeConsumerPoll(t, pools["b"], pending, pollMessage(0), nil); err != nil {
@@ -366,7 +380,9 @@ func TestGroupAssignedResponseKeepsPollTurnAtomic(t *testing.T) {
 
 	pending, capacity = beginConsumerPoll(t, pools["c"])
 	if capacity != 0 {
-		completeConsumerPoll(t, pools["c"], pending, nil, nil)
+		if err := completeConsumerPoll(t, pools["c"], pending, nil, nil); err != nil {
+			t.Fatal(err)
+		}
 		t.Fatalf("C offer after A received an assignment = %d, want 0 until A acknowledges its assignment", capacity)
 	}
 	if err := completeConsumerPoll(t, pools["c"], pending, pollMessage(0), nil); err != nil {
@@ -407,7 +423,9 @@ func TestGroupCleaningAndAssignedDemandBothReserveCapacity(t *testing.T) {
 
 	pending, capacity = beginConsumerPoll(t, b)
 	if capacity != 1 {
-		completeConsumerPoll(t, b, pending, nil, nil)
+		if err := completeConsumerPoll(t, b, pending, nil, nil); err != nil {
+			t.Fatal(err)
+		}
 		t.Fatalf("B offer with A's assigned and cleaning slots = %d, want 1", capacity)
 	}
 	if err := completeConsumerPoll(t, b, pending, pollMessage(1), nil); err != nil {
@@ -429,7 +447,9 @@ func TestGroupPollTurnProgressesWhenPoolsOutnumberCapacity(t *testing.T) {
 		for _, name := range []string{"a", "b", "c"} {
 			pending, capacity := beginConsumerPoll(t, pools[name])
 			if capacity > 1 {
-				completeConsumerPoll(t, pools[name], pending, nil, nil)
+				if err := completeConsumerPoll(t, pools[name], pending, nil, nil); err != nil {
+					t.Fatal(err)
+				}
 				t.Fatalf("cycle %d pool %s offer = %d, exceeds ceil(group capacity / pool count) = 1", cycle+1, name, capacity)
 			}
 			if capacity > 0 {
@@ -466,11 +486,15 @@ func TestGroupUtilizesCapacityForDeliveredDemand(t *testing.T) {
 
 			pending, capacity := beginConsumerPoll(t, a)
 			if capacity > test.demandA {
-				completeConsumerPoll(t, a, pending, nil, nil)
+				if err := completeConsumerPoll(t, a, pending, nil, nil); err != nil {
+					t.Fatal(err)
+				}
 				t.Fatalf("A offer with demand %d+%d = %d, exceeds A's delivered demand", test.demandA, test.demandB, capacity)
 			}
 			if capacity == 0 && test.demandA > 0 {
-				completeConsumerPoll(t, a, pending, nil, nil)
+				if err := completeConsumerPoll(t, a, pending, nil, nil); err != nil {
+					t.Fatal(err)
+				}
 				t.Fatalf("A received no capacity for delivered demand %d+%d", test.demandA, test.demandB)
 			}
 			if err := completeConsumerPoll(t, a, pending, pollMessage(test.demandA), nil); err != nil {
@@ -494,7 +518,9 @@ func TestGroupUtilizesCapacityForDeliveredDemand(t *testing.T) {
 			if test.demandB == 1 {
 				pending, capacity = beginConsumerPoll(t, b)
 				if capacity != 1 {
-					completeConsumerPoll(t, b, pending, nil, nil)
+					if err := completeConsumerPoll(t, b, pending, nil, nil); err != nil {
+						t.Fatal(err)
+					}
 					t.Fatalf("B offer with one slot already used by A = %d, want 1", capacity)
 				}
 				if err := completeConsumerPoll(t, b, pending, pollMessage(1), nil); err != nil {
@@ -537,7 +563,9 @@ func TestGroupBusyPoolYieldsPollTokenToWaitingPool(t *testing.T) {
 
 	pending, capacity = beginConsumerPoll(t, a)
 	if capacity != 2 {
-		completeConsumerPoll(t, a, pending, nil, nil)
+		if err := completeConsumerPoll(t, a, pending, nil, nil); err != nil {
+			t.Fatal(err)
+		}
 		t.Fatalf("busy A poll offer = %d, want 2", capacity)
 	}
 	if err := completeConsumerPoll(t, a, pending, pollMessage(2), nil); err != nil {
@@ -546,7 +574,9 @@ func TestGroupBusyPoolYieldsPollTokenToWaitingPool(t *testing.T) {
 
 	pending, capacity = beginConsumerPoll(t, b)
 	if capacity != 1 {
-		completeConsumerPoll(t, b, pending, nil, nil)
+		if err := completeConsumerPoll(t, b, pending, nil, nil); err != nil {
+			t.Fatal(err)
+		}
 		t.Fatalf("waiting B offer while A has two busy runners = %d, want remaining slot", capacity)
 	}
 	if err := completeConsumerPoll(t, b, pending, pollMessage(1), nil); err != nil {
@@ -602,8 +632,7 @@ func TestGroupDiscoversPendingJobAfterCancellation(t *testing.T) {
 	a.deliverDemand(1)
 	second.MarkCleaning()
 	second.Release()
-	// A capped poll has no assignment because its one remaining job fills it.
-	pending, capacity = beginConsumerPoll(t, a)
+	pending, _ = beginConsumerPoll(t, a)
 	if err := completeConsumerPoll(t, a, pending, pollMessage(1), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -823,7 +852,9 @@ func TestGroupStalePollStillInterruptsOnIdleOfferIncrease(t *testing.T) {
 	}
 	aPending, aOffer := beginConsumerPoll(t, a)
 	if aOffer != 1 {
-		completeConsumerPoll(t, a, aPending, nil, nil)
+		if err := completeConsumerPoll(t, a, aPending, nil, nil); err != nil {
+			t.Fatal(err)
+		}
 		t.Fatalf("A discovery offer = %d, want 1", aOffer)
 	}
 	if err := completeConsumerPoll(t, a, aPending, pollMessage(0), nil); err != nil {

@@ -178,7 +178,7 @@ func writeManifest(path string, manifest cloneManifest) error {
 		return fmt.Errorf("create Tart ownership manifest temporary file: %w", err)
 	}
 	tmpPath := file.Name()
-	defer os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }() // Best-effort cleanup; preserve the primary error.
 	if err := file.Chmod(0o600); err != nil {
 		_ = file.Close()
 		return fmt.Errorf("secure Tart ownership manifest: %w", err)
@@ -202,7 +202,8 @@ func writeManifest(path string, manifest cloneManifest) error {
 	if err != nil {
 		return fmt.Errorf("open Tart ownership directory: %w", err)
 	}
-	defer dirFile.Close()
+	// Directory sync is best-effort; closing a read-only directory may return an unsupported-operation error.
+	defer func() { _ = dirFile.Close() }()
 	if err := dirFile.Sync(); err != nil {
 		return fmt.Errorf("sync Tart ownership directory: %w", err)
 	}
@@ -226,17 +227,17 @@ func (t *Provisioner) updateManifest(name, state string) error {
 	switch state {
 	case cloneReserved:
 		if exists {
-			return fmt.Errorf("Tart VM %q already has ownership state %q", name, previous)
+			return fmt.Errorf("tart VM %q already has ownership state %q", name, previous)
 		}
 		manifest.Clones[name] = cloneReserved
 	case cloneOwned:
 		if !exists {
-			return fmt.Errorf("Tart VM %q has no ownership reservation", name)
+			return fmt.Errorf("tart VM %q has no ownership reservation", name)
 		}
 		manifest.Clones[name] = cloneOwned
 	case cloneForeign:
 		if !exists {
-			return fmt.Errorf("Tart VM %q has no ownership reservation", name)
+			return fmt.Errorf("tart VM %q has no ownership reservation", name)
 		}
 		manifest.Clones[name] = cloneForeign
 

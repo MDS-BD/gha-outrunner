@@ -118,12 +118,12 @@ func (t *Provisioner) Start(ctx context.Context, req *outrunner.RunnerRequest) e
 	if t.closed {
 		t.mu.Unlock()
 		cancel()
-		return fmt.Errorf("Tart provisioner is closed")
+		return fmt.Errorf("tart provisioner is closed")
 	}
 	if _, exists := t.running[req.Name]; exists {
 		t.mu.Unlock()
 		cancel()
-		return fmt.Errorf("Tart VM %q is already managed", req.Name)
+		return fmt.Errorf("tart VM %q is already managed", req.Name)
 	}
 	t.running[req.Name] = vm
 	t.mu.Unlock()
@@ -157,7 +157,7 @@ func (t *Provisioner) Start(ctx context.Context, req *outrunner.RunnerRequest) e
 	if _, exists, err := findVM(inventory, req.Name); err != nil {
 		return abort(err)
 	} else if exists {
-		return abort(fmt.Errorf("Tart VM %q already exists", req.Name))
+		return abort(fmt.Errorf("tart VM %q already exists", req.Name))
 	}
 	if err := t.updateManifest(req.Name, cloneReserved); err != nil {
 		return abort(fmt.Errorf("reserve Tart VM ownership: %w", err))
@@ -202,7 +202,7 @@ func (t *Provisioner) Start(ctx context.Context, req *outrunner.RunnerRequest) e
 	t.mu.Lock()
 	if t.closed || runCtx.Err() != nil {
 		t.mu.Unlock()
-		return abort(fmt.Errorf("Tart provisioner closed during startup"))
+		return abort(fmt.Errorf("tart provisioner closed during startup"))
 	}
 	vm.processes.Add(1)
 	go func() {
@@ -243,7 +243,7 @@ func (t *Provisioner) Start(ctx context.Context, req *outrunner.RunnerRequest) e
 	t.mu.Lock()
 	if t.closed || runCtx.Err() != nil {
 		t.mu.Unlock()
-		return abort(fmt.Errorf("Tart provisioner closed during startup"))
+		return abort(fmt.Errorf("tart provisioner closed during startup"))
 	}
 	vm.processes.Add(1)
 	go func() {
@@ -329,7 +329,7 @@ func (t *Provisioner) Done(name string) <-chan error {
 	if t.closed {
 		done <- nil
 	} else {
-		done <- fmt.Errorf("Tart VM %q is not managed", name)
+		done <- fmt.Errorf("tart VM %q is not managed", name)
 	}
 	close(done)
 	return done
@@ -434,7 +434,7 @@ func (t *Provisioner) deleteOwned(ctx context.Context, name, manifestPath string
 	if _, exists, err := findVM(inventory, name); err != nil {
 		return err
 	} else if exists {
-		return fmt.Errorf("Tart VM %q remains after deletion", name)
+		return fmt.Errorf("tart VM %q remains after deletion", name)
 	}
 	return t.removeManifestEntry(manifestPath, name)
 }

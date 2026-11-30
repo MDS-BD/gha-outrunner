@@ -31,6 +31,8 @@ See the [provisioner reference](docs/reference/provisioners.md) for lifecycle de
 
 Install outrunner for your platform:
 
+> **DEB/RPM packages are temporarily paused.** Current releases provide archives and the Homebrew cask only. Linux package configuration and guides are retained for future re-enablement; GPG checksum signing is also paused.
+
 - [Ubuntu / Debian](docs/setup/linux-deb.md)
 - [Fedora / RHEL / CentOS](docs/setup/linux-rpm.md)
 - [macOS (Homebrew)](docs/setup/macos.md)
@@ -38,7 +40,7 @@ Install outrunner for your platform:
 
 Each guide gets you to a working Docker runner in minutes.
 
-All packages and binaries are on the [Releases](https://github.com/MDS-BD/gha-outrunner/releases) page.
+Available release archives are on the [Releases](https://github.com/MDS-BD/gha-outrunner/releases) page.
 
 ## Going Further
 

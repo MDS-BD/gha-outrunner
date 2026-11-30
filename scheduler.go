@@ -10,12 +10,7 @@ import (
 	"github.com/actions/scaleset/listener"
 )
 
-var errStaleGroupPoll = errors.New("group poll offer is stale")
-
-// isStaleGroupPoll reports whether ctx was canceled to replace an outdated capacity offer.
-func isStaleGroupPoll(ctx context.Context) bool {
-	return context.Cause(ctx) == errStaleGroupPoll
-}
+var errStaleGroupPoll = errors.New("stale group poll")
 
 // GroupScheduler coordinates capacity shared by runner scale sets in one process.
 // Poll limits guide GitHub routing; leases provide the hard local capacity gate.
@@ -284,11 +279,12 @@ func (g *GroupScheduler) pollOfferLocked(name string) int {
 	share := (g.max + len(g.order) - 1) / len(g.order)
 	need := g.needLocked(p)
 	target := 0
-	if name == holderName {
+	switch {
+	case name == holderName:
 		target = max(1, share, need+1)
-	} else if need > 0 {
+	case need > 0:
 		target = share
-	} else if len(g.order) <= g.max && holder.ackedKnown && holder.acked > g.needLocked(holder) {
+	case len(g.order) <= g.max && holder.ackedKnown && holder.acked > g.needLocked(holder):
 		target = min(share, p.max)
 	}
 	return max(0, min(target, p.max, available))
