@@ -49,7 +49,7 @@ func newReadyGroupedTestScheduler(t *testing.T, max int, pools ...groupedTestPoo
 func newGroupedTestScaler(group *GroupScheduler, pool groupedTestPool, client ScaleSetClient, provisioner Provisioner) *Scaler {
 	return NewScaler(
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
-		client, 1, pool.max, pool.name,
+		client, &blockingMessageClient{}, 1, pool.max, pool.name,
 		&RunnerConfig{Docker: &DockerImage{Image: "test:latest"}},
 		provisioner, group,
 	)
@@ -228,22 +228,22 @@ func TestGroupedScalerHoldsCapacityThroughStopAndWakesOtherPool(t *testing.T) {
 		shutdownGroupedTestScaler(t, scalerA)
 	})
 
-	if _, err := scalerA.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := scalerA.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	runnerA := receiveGroupedTestValue(t, provA.started, "repo-a runner start")
-	if _, err := scalerB.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := scalerB.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(scalerB.Runners()); got != 0 {
 		t.Fatalf("repo-b runners before repo-a stop = %d, want 0", got)
 	}
 
-	if err := scalerA.HandleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: runnerA, Result: "succeeded"}); err != nil {
+	if err := scalerA.handleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: runnerA, Result: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	// The completion message also carries the reduced assigned-job count.
-	if _, err := scalerA.HandleDesiredRunnerCount(context.Background(), 0); err != nil {
+	if _, err := scalerA.handleDesiredRunnerCount(context.Background(), 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := receiveGroupedTestValue(t, provA.stopCalled, "repo-a Stop"); got != runnerA {
@@ -293,22 +293,22 @@ func TestGroupedScalerFailedStopRetainsReservation(t *testing.T) {
 		shutdownGroupedTestScaler(t, scalerA)
 	})
 
-	if _, err := scalerA.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := scalerA.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	runnerA := receiveGroupedTestValue(t, provA.started, "repo-a runner start")
-	if _, err := scalerB.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := scalerB.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	receiveGroupedTestValue(t, provB.started, "repo-b runner start")
-	if _, err := scalerC.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := scalerC.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	if len(scalerC.Runners()) != 0 {
 		t.Fatal("repo-c acquired a runner while the group was full")
 	}
 
-	if err := scalerA.HandleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: runnerA, Result: "succeeded"}); err != nil {
+	if err := scalerA.handleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: runnerA, Result: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := receiveGroupedTestValue(t, provA.stopCalled, "repo-a Stop"); got != runnerA {
@@ -330,7 +330,7 @@ func TestGroupedScalerFailedStopRetainsReservation(t *testing.T) {
 
 	// A fresh demand callback is a deterministic admission attempt after the
 	// failed Stop has fully returned; no third runner may be provisioned.
-	if _, err := scalerC.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := scalerC.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(scalerC.Runners()); got != 0 {
@@ -363,7 +363,7 @@ func TestGroupedScalerWithdrawalRejectedForRunningJobDoesNotStop(t *testing.T) {
 	scaler := newGroupedTestScaler(group, pool, client, prov)
 	t.Cleanup(func() { shutdownGroupedTestScaler(t, scaler) })
 
-	if _, err := scaler.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := scaler.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	runnerName := receiveGroupedTestValue(t, prov.started, "runner start")
@@ -375,13 +375,13 @@ func TestGroupedScalerWithdrawalRejectedForRunningJobDoesNotStop(t *testing.T) {
 		}
 		return false
 	})
-	if _, err := scaler.HandleDesiredRunnerCount(context.Background(), 0); err != nil {
+	if _, err := scaler.handleDesiredRunnerCount(context.Background(), 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := receiveGroupedTestValue(t, removeStarted, "withdrawal RemoveRunner"); got == 0 {
 		t.Fatal("withdrawal used runner ID zero")
 	}
-	if err := scaler.HandleJobStarted(context.Background(), &scaleset.JobStarted{RunnerName: runnerName}); err != nil {
+	if err := scaler.handleJobStarted(context.Background(), &scaleset.JobStarted{RunnerName: runnerName}); err != nil {
 		t.Fatal(err)
 	}
 	removeResult <- scaleset.JobStillRunningError
@@ -400,7 +400,7 @@ func TestGroupedScalerWithdrawalRejectedForRunningJobDoesNotStop(t *testing.T) {
 	default:
 	}
 
-	if err := scaler.HandleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: runnerName, Result: "succeeded"}); err != nil {
+	if err := scaler.handleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: runnerName, Result: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := receiveGroupedTestValue(t, prov.stopCalled, "Stop after job completion"); got != runnerName {
@@ -439,12 +439,12 @@ func TestGroupedScalerCancelsQueuedJITWithoutLateProvisioning(t *testing.T) {
 				shutdownGroupedTestScaler(t, scaler)
 			})
 
-			if _, err := scaler.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+			if _, err := scaler.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 				t.Fatal(err)
 			}
 			jitCtx := receiveGroupedTestValue(t, jitStarted, "JIT generation")
 			if mode == "demand-drop" {
-				if _, err := scaler.HandleDesiredRunnerCount(context.Background(), 0); err != nil {
+				if _, err := scaler.handleDesiredRunnerCount(context.Background(), 0); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -499,7 +499,7 @@ func TestGroupedScalerHonorsPoolAndCrossRepositoryCaps(t *testing.T) {
 			shutdownGroupedTestScaler(t, scaler)
 		})
 
-		if _, err := scaler.HandleDesiredRunnerCount(context.Background(), 3); err != nil {
+		if _, err := scaler.handleDesiredRunnerCount(context.Background(), 3); err != nil {
 			t.Fatal(err)
 		}
 		receiveGroupedTestValue(t, prov.started, "pool-limited runner start")
@@ -543,7 +543,7 @@ func TestGroupedScalerHonorsPoolAndCrossRepositoryCaps(t *testing.T) {
 		})
 
 		for _, scaler := range []*Scaler{scalerA, scalerB, scalerC} {
-			if _, err := scaler.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+			if _, err := scaler.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -584,7 +584,7 @@ func TestGroupedScalerCompletionCleaningPreservesNeededRunner(t *testing.T) {
 		shutdownGroupedTestScaler(t, scaler)
 	})
 
-	if _, err := scaler.HandleDesiredRunnerCount(context.Background(), 2); err != nil {
+	if _, err := scaler.handleDesiredRunnerCount(context.Background(), 2); err != nil {
 		t.Fatal(err)
 	}
 	first := receiveGroupedTestValue(t, prov.started, "first runner start")
@@ -599,15 +599,15 @@ func TestGroupedScalerCompletionCleaningPreservesNeededRunner(t *testing.T) {
 		return idle == 2
 	})
 	completedRunner = first
-	if err := scaler.HandleJobStarted(context.Background(), &scaleset.JobStarted{RunnerName: completedRunner}); err != nil {
+	if err := scaler.handleJobStarted(context.Background(), &scaleset.JobStarted{RunnerName: completedRunner}); err != nil {
 		t.Fatal(err)
 	}
-	if err := scaler.HandleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: completedRunner, Result: "succeeded"}); err != nil {
+	if err := scaler.handleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: completedRunner, Result: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	// Handle the new authoritative demand while the just-completed runner is
 	// still retained for cleaning; the other idle runner remains needed.
-	if _, err := scaler.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := scaler.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := receiveGroupedTestValue(t, prov.stopCalled, "completed runner cleanup"); got != completedRunner {
@@ -652,7 +652,7 @@ func TestGroupedScalerFailedStopLeavesOtherPoolSlotAvailable(t *testing.T) {
 		shutdownGroupedTestScaler(t, scaler)
 	})
 
-	if _, err := scaler.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := scaler.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	failedRunner = receiveGroupedTestValue(t, prov.started, "initial runner start")
@@ -664,7 +664,7 @@ func TestGroupedScalerFailedStopLeavesOtherPoolSlotAvailable(t *testing.T) {
 		}
 		return false
 	})
-	if err := scaler.HandleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: failedRunner, Result: "succeeded"}); err != nil {
+	if err := scaler.handleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: failedRunner, Result: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := receiveGroupedTestValue(t, prov.stopCalled, "initial runner Stop"); got != failedRunner {
@@ -677,7 +677,7 @@ func TestGroupedScalerFailedStopLeavesOtherPoolSlotAvailable(t *testing.T) {
 	waitGroupedTestCondition(t, "quarantined runner retained after failed Stop", func() bool {
 		return groupedTestHasRunner(scaler, failedRunner)
 	})
-	if _, err := scaler.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := scaler.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	otherRunner := receiveGroupedTestValue(t, prov.started, "second runner using free pool slot")

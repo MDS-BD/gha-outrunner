@@ -19,12 +19,18 @@ type ScaleSetClient interface {
 	RemoveRunner(ctx context.Context, runnerID int64) error
 }
 
+// JobAcquirer acquires available job requests from the message session.
+type JobAcquirer interface {
+	AcquireJobs(ctx context.Context, requestIDs []int64) ([]int64, error)
+}
+
 // Scaler implements listener.Scaler by provisioning real runner environments.
 // Each runner gets its own goroutine that manages the full lifecycle:
 // provisioning, waiting for job completion, stopping, and deregistration.
 type Scaler struct {
 	logger      *slog.Logger
 	client      ScaleSetClient
+	acquirer    JobAcquirer
 	scaleSetID  int
 	maxRunners  int
 	namePrefix  string
@@ -34,10 +40,12 @@ type Scaler struct {
 	group       *GroupScheduler
 	wakeCh      chan struct{}
 
-	mu      sync.Mutex
-	runners map[string]*RunnerState
-	desired int
-	jitErr  error
+	mu            sync.Mutex
+	runners       map[string]*RunnerState
+	desired       int
+	assignedJobs  int
+	hasStatistics bool
+	jitErr        error
 
 	shuttingDown    bool
 	lifecycleCtx    context.Context
@@ -47,11 +55,12 @@ type Scaler struct {
 
 var _ listener.Scaler = (*Scaler)(nil)
 
-func NewScaler(logger *slog.Logger, client ScaleSetClient, scaleSetID, maxRunners int, namePrefix string, runner *RunnerConfig, prov Provisioner, group *GroupScheduler) *Scaler {
+func NewScaler(logger *slog.Logger, client ScaleSetClient, acquirer JobAcquirer, scaleSetID, maxRunners int, namePrefix string, runner *RunnerConfig, prov Provisioner, group *GroupScheduler) *Scaler {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Scaler{
 		logger:          logger,
 		client:          client,
+		acquirer:        acquirer,
 		scaleSetID:      scaleSetID,
 		maxRunners:      maxRunners,
 		namePrefix:      namePrefix,
@@ -88,9 +97,67 @@ func (s *Scaler) wakeDispatcher() {
 	}
 }
 
-// HandleDesiredRunnerCount records demand. Grouped admission and JIT generation
-// are asynchronous so message callbacks do not wait on GitHub or a host slot.
-func (s *Scaler) HandleDesiredRunnerCount(ctx context.Context, count int) (int, error) {
+// Scale processes one message. Statistics are retained across nil polls, and
+// every available job must be acquired before the listener can acknowledge it.
+func (s *Scaler) Scale(ctx context.Context, message *scaleset.RunnerScaleSetMessage) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	if message != nil && message.Statistics != nil {
+		s.assignedJobs = message.Statistics.TotalAssignedJobs
+		s.hasStatistics = true
+	}
+	assignedJobs, hasStatistics := s.assignedJobs, s.hasStatistics
+	s.mu.Unlock()
+
+	if message != nil && len(message.JobAvailableMessages) > 0 {
+		requestIDs := make([]int64, 0, len(message.JobAvailableMessages))
+		for _, available := range message.JobAvailableMessages {
+			if available != nil {
+				requestIDs = append(requestIDs, available.RunnerRequestID)
+			}
+		}
+		if len(requestIDs) > 0 {
+			acquired, err := s.acquirer.AcquireJobs(ctx, requestIDs)
+			if err != nil {
+				return fmt.Errorf("acquire jobs: %w", err)
+			}
+			s.logger.Info("Jobs acquired", slog.Int("count", len(acquired)))
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if message != nil {
+		for _, job := range message.JobStartedMessages {
+			if job != nil {
+				if err := s.handleJobStarted(ctx, job); err != nil {
+					return fmt.Errorf("handle job started: %w", err)
+				}
+			}
+		}
+		for _, job := range message.JobCompletedMessages {
+			if job != nil {
+				if err := s.handleJobCompleted(ctx, job); err != nil {
+					return fmt.Errorf("handle job completed: %w", err)
+				}
+			}
+		}
+	}
+	if hasStatistics {
+		if _, err := s.handleDesiredRunnerCount(ctx, assignedJobs); err != nil {
+			return fmt.Errorf("handle desired runner count: %w", err)
+		}
+	}
+	return nil
+}
+
+// handleDesiredRunnerCount records demand. Grouped admission and JIT generation
+// are asynchronous so message processing does not wait on GitHub or a host slot.
+func (s *Scaler) handleDesiredRunnerCount(ctx context.Context, count int) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.shuttingDown {
@@ -247,7 +314,7 @@ func (s *Scaler) startUngroupedLocked(ctx context.Context) (int, error) {
 	return len(s.runners), nil
 }
 
-func (s *Scaler) HandleJobStarted(ctx context.Context, jobInfo *scaleset.JobStarted) error {
+func (s *Scaler) handleJobStarted(ctx context.Context, jobInfo *scaleset.JobStarted) error {
 	s.mu.Lock()
 	state, exists := s.runners[jobInfo.RunnerName]
 	if exists && state.Phase != RunnerStopping && !s.shuttingDown {
@@ -262,7 +329,7 @@ func (s *Scaler) HandleJobStarted(ctx context.Context, jobInfo *scaleset.JobStar
 	return nil
 }
 
-func (s *Scaler) HandleJobCompleted(ctx context.Context, jobInfo *scaleset.JobCompleted) error {
+func (s *Scaler) handleJobCompleted(ctx context.Context, jobInfo *scaleset.JobCompleted) error {
 	s.logger.Info("Job completed",
 		slog.String("runnerName", jobInfo.RunnerName),
 		slog.String("result", jobInfo.Result),

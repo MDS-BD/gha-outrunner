@@ -69,5 +69,5 @@ When modifying config schema, update: `config.go`, `packaging/config.yml`, `exam
 
 ## CI/CD
 
-- **CI** (`.github/workflows/ci.yml`): build, test, vet, lint on push/PR to main (Go 1.26.1)
+- **CI** (`.github/workflows/ci.yml`): build, test, vet, lint on push/PR to main (Go 1.27.3)
 - **Release** (`.github/workflows/release.yml`): GoReleaser on version tags, produces binaries + deb/rpm packages, updates Homebrew formula

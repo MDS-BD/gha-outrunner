@@ -2,7 +2,7 @@
 
 ## 1. Install outrunner
 
-Requires Go 1.26+.
+Requires Go 1.27.3+.
 
 ```bash
 go install github.com/NetwindHQ/gha-outrunner/cmd/outrunner@latest

@@ -18,13 +18,13 @@ This uses the [actions/scaleset](https://github.com/actions/scaleset) Go library
 
 ### Scaler
 
-The Scaler implements the `listener.Scaler` interface from the scaleset library. It has three responsibilities:
+The Scaler implements the `listener.Scaler` message contract. For each message it:
 
-1. **HandleDesiredRunnerCount:** GitHub says "I need N runners." The Scaler generates JIT configs and calls the provisioner's `Start` for each new runner needed. It never exceeds the runner's `max_runners` limit (which defaults to the `--max-runners` CLI flag).
+1. Acquires every available job request through the message session.
+2. Applies job-start and completion events idempotently to runner state.
+3. Reconciles runner demand using the message's latest statistics, retaining statistics across empty polls.
 
-2. **HandleJobStarted:** A runner picked up a job. Updates the runner's phase to Running.
-
-3. **HandleJobCompleted:** A job finished. The Scaler calls the provisioner's `Stop` to tear down the environment.
+The listener acknowledges a message only after `Scale` succeeds. If processing fails, it redelivers the message, so acquisition and runner reconciliation must tolerate repeats.
 
 The Scaler tracks active runners by name in a map, protected by a mutex. Each runner gets its own goroutine that manages the full lifecycle: provisioning, waiting for completion, stopping, and deregistration. On shutdown, the Scaler cancels the lifecycle context and waits for all goroutines to finish (with a timeout).
 

@@ -250,12 +250,7 @@ func runWorker(ctx context.Context, logger, listenerLogger *slog.Logger, client 
 		hostname = uuid.NewString()
 	}
 
-	var sessionOptions []scaleset.HTTPOption
-	if group != nil {
-		sessionOptions = outrunner.GroupedPollHTTPOption(listenerLogger.WithGroup("listener.http"))
-	} else {
-		sessionOptions = outrunner.GitHubHTTPOptions(listenerLogger.WithGroup("listener.http"))
-	}
+	sessionOptions := outrunner.GitHubHTTPOptions(listenerLogger.WithGroup("listener.http"))
 	sessionClient, err := client.MessageSessionClient(ctx, scaleSet.ID, hostname, sessionOptions...)
 	if err != nil {
 		return fmt.Errorf("runner %s: create message session: %w", name, err)
@@ -282,10 +277,9 @@ func runWorker(ctx context.Context, logger, listenerLogger *slog.Logger, client 
 		return fmt.Errorf("runner %s: create listener: %w", name, err)
 	}
 
-	// Create scaler
 	scaler := outrunner.NewScaler(
 		logger.WithGroup("scaler"),
-		client, scaleSet.ID, maxRunners, name, runner, prov, group,
+		client, messageClient, scaleSet.ID, maxRunners, name, runner, prov, group,
 	)
 
 	logger.Info("Listening for jobs", slog.Int("maxRunners", maxRunners))

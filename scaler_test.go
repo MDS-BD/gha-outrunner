@@ -13,7 +13,7 @@ import (
 	"github.com/actions/scaleset"
 )
 
-// mockClient implements ScaleSetClient for testing.
+// mockClient implements ScaleSetClient and JobAcquirer for testing.
 type mockClient struct {
 	mu          sync.Mutex
 	nextID      int
@@ -47,6 +47,10 @@ func (m *mockClient) GenerateJitRunnerConfig(_ context.Context, setting *scalese
 func (m *mockClient) RemoveRunner(_ context.Context, _ int64) error {
 	m.removeCount.Add(1)
 	return nil
+}
+
+func (m *mockClient) AcquireJobs(_ context.Context, requestIDs []int64) ([]int64, error) {
+	return requestIDs, nil
 }
 
 // mockProvisioner implements Provisioner for testing.
@@ -113,7 +117,7 @@ func (m *mockProvisioner) stoppedNames() []string {
 func newTestScaler(client ScaleSetClient, prov Provisioner) *Scaler {
 	return NewScaler(
 		noopLogger(),
-		client, 1, 10, "test",
+		client, client.(JobAcquirer), 1, 10, "test",
 		&RunnerConfig{Docker: &DockerImage{Image: "test:latest"}},
 		prov, nil,
 	)
@@ -132,7 +136,7 @@ func TestNonBlockingProvisioning(t *testing.T) {
 	// HandleDesiredRunnerCount should return immediately
 	done := make(chan struct{})
 	go func() {
-		count, err := s.HandleDesiredRunnerCount(context.Background(), 1)
+		count, err := s.handleDesiredRunnerCount(context.Background(), 1)
 		if err != nil {
 			t.Errorf("HandleDesiredRunnerCount: %v", err)
 		}
@@ -180,7 +184,7 @@ func TestProviderExitStopsAndDeregistersRunner(t *testing.T) {
 	prov.done = exit
 	s := newTestScaler(client, prov)
 
-	if _, err := s.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := s.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatalf("HandleDesiredRunnerCount: %v", err)
 	}
 	waitForRunnerPhase(t, s, RunnerIdle)
@@ -203,12 +207,12 @@ func TestProviderExitCompletionRaceTearsDownOnce(t *testing.T) {
 	prov.done = exit
 	s := newTestScaler(client, prov)
 
-	if _, err := s.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := s.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatalf("HandleDesiredRunnerCount: %v", err)
 	}
 	waitForRunnerPhase(t, s, RunnerIdle)
 	runner := s.Runners()[0]
-	if err := s.HandleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: runner.Name, Result: "succeeded"}); err != nil {
+	if err := s.handleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: runner.Name, Result: "succeeded"}); err != nil {
 		t.Fatal(err)
 	}
 	exit <- nil
@@ -229,7 +233,7 @@ func TestHappyPath(t *testing.T) {
 	s := newTestScaler(client, prov)
 
 	// Request a runner
-	count, err := s.HandleDesiredRunnerCount(context.Background(), 1)
+	count, err := s.handleDesiredRunnerCount(context.Background(), 1)
 	if err != nil {
 		t.Fatalf("HandleDesiredRunnerCount: %v", err)
 	}
@@ -247,7 +251,7 @@ func TestHappyPath(t *testing.T) {
 	name := runners[0].Name
 
 	// Job started
-	_ = s.HandleJobStarted(context.Background(), &scaleset.JobStarted{
+	_ = s.handleJobStarted(context.Background(), &scaleset.JobStarted{
 		RunnerName: name,
 	})
 	runners = s.Runners()
@@ -256,7 +260,7 @@ func TestHappyPath(t *testing.T) {
 	}
 
 	// Job completed
-	_ = s.HandleJobCompleted(context.Background(), &scaleset.JobCompleted{
+	_ = s.handleJobCompleted(context.Background(), &scaleset.JobCompleted{
 		RunnerName: name,
 		Result:     "succeeded",
 	})
@@ -290,7 +294,7 @@ func TestFailedStartRetainsRunnerWhenCleanupFails(t *testing.T) {
 	prov.stopErr = errors.New("cleanup failed")
 	s := newTestScaler(client, prov)
 
-	if _, err := s.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := s.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatalf("HandleDesiredRunnerCount: %v", err)
 	}
 	waitForRunnerPhase(t, s, RunnerStopping)
@@ -305,7 +309,7 @@ func TestFailedStartRetainsRunnerWhenCleanupFails(t *testing.T) {
 	if got := client.removeCount.Load(); got != 1 {
 		t.Errorf("expected one RemoveRunner call, got %d", got)
 	}
-	if count, err := s.HandleDesiredRunnerCount(context.Background(), 1); err != nil || count != 1 {
+	if count, err := s.handleDesiredRunnerCount(context.Background(), 1); err != nil || count != 1 {
 		t.Errorf("capacity after cleanup failure = (%d, %v), want (1, nil)", count, err)
 	}
 	s.Shutdown(context.Background())
@@ -316,7 +320,7 @@ func TestShutdownClosesAdmissionBeforeWait(t *testing.T) {
 	prov := newMockProvisioner()
 	prov.startCh = make(chan struct{})
 	s := newTestScaler(client, prov)
-	if _, err := s.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := s.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 
@@ -330,7 +334,7 @@ func TestShutdownClosesAdmissionBeforeWait(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("shutdown did not finish after canceling Start")
 	}
-	if count, err := s.HandleDesiredRunnerCount(context.Background(), 1); err == nil || count != 0 {
+	if count, err := s.handleDesiredRunnerCount(context.Background(), 1); err == nil || count != 0 {
 		t.Errorf("late admission = (%d, %v), want (0, error)", count, err)
 	}
 	client.mu.Lock()
@@ -346,7 +350,7 @@ func TestShutdownWaitsForRunnerCleanup(t *testing.T) {
 	prov := newMockProvisioner()
 	prov.stopCh = make(chan struct{})
 	s := newTestScaler(client, prov)
-	if _, err := s.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := s.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	waitForRunnerPhase(t, s, RunnerIdle)
@@ -375,7 +379,7 @@ func TestProvisioningFailure(t *testing.T) {
 	prov.startErr = context.DeadlineExceeded
 	s := newTestScaler(client, prov)
 
-	count, err := s.HandleDesiredRunnerCount(context.Background(), 1)
+	count, err := s.handleDesiredRunnerCount(context.Background(), 1)
 	if err != nil {
 		t.Fatalf("HandleDesiredRunnerCount: %v", err)
 	}
@@ -404,16 +408,16 @@ func TestFailedRunnerStopRetainsCapacityReservation(t *testing.T) {
 	prov := newMockProvisioner()
 	prov.stopErr = errors.New("stop failed")
 	s := newTestScaler(client, prov)
-	if _, err := s.HandleDesiredRunnerCount(context.Background(), 1); err != nil {
+	if _, err := s.handleDesiredRunnerCount(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}
 	waitForRunnerPhase(t, s, RunnerIdle)
 	runner := s.Runners()[0]
-	if err := s.HandleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: runner.Name}); err != nil {
+	if err := s.handleJobCompleted(context.Background(), &scaleset.JobCompleted{RunnerName: runner.Name}); err != nil {
 		t.Fatal(err)
 	}
 	waitForRunnerPhase(t, s, RunnerStopping)
-	if err := s.HandleJobStarted(context.Background(), &scaleset.JobStarted{RunnerName: runner.Name}); err != nil {
+	if err := s.handleJobStarted(context.Background(), &scaleset.JobStarted{RunnerName: runner.Name}); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.Runners()[0].Phase; got != RunnerStopping {
@@ -428,7 +432,7 @@ func TestShutdownDuringProvisioning(t *testing.T) {
 	prov.startCh = make(chan struct{}) // Start blocks
 	s := newTestScaler(client, prov)
 
-	_, _ = s.HandleDesiredRunnerCount(context.Background(), 1)
+	_, _ = s.handleDesiredRunnerCount(context.Background(), 1)
 
 	// Runner is provisioning
 	time.Sleep(50 * time.Millisecond)
@@ -460,7 +464,7 @@ func TestCountAccuracy(t *testing.T) {
 	s := newTestScaler(client, prov)
 
 	// Request 3 runners
-	count, err := s.HandleDesiredRunnerCount(context.Background(), 3)
+	count, err := s.handleDesiredRunnerCount(context.Background(), 3)
 	if err != nil {
 		t.Fatalf("HandleDesiredRunnerCount: %v", err)
 	}
@@ -469,7 +473,7 @@ func TestCountAccuracy(t *testing.T) {
 	}
 
 	// Requesting 3 again should not create more (already at 3)
-	count, err = s.HandleDesiredRunnerCount(context.Background(), 3)
+	count, err = s.handleDesiredRunnerCount(context.Background(), 3)
 	if err != nil {
 		t.Fatalf("HandleDesiredRunnerCount: %v", err)
 	}
@@ -486,7 +490,7 @@ func TestShutdownWaitsForGoroutines(t *testing.T) {
 	prov.startCh = make(chan struct{}) // Start blocks
 	s := newTestScaler(client, prov)
 
-	_, _ = s.HandleDesiredRunnerCount(context.Background(), 2)
+	_, _ = s.handleDesiredRunnerCount(context.Background(), 2)
 	time.Sleep(50 * time.Millisecond)
 
 	// Shutdown should block until goroutines finish
@@ -513,7 +517,7 @@ func TestConcurrentRunners(t *testing.T) {
 	s := newTestScaler(client, prov)
 
 	// Start 3 runners
-	_, _ = s.HandleDesiredRunnerCount(context.Background(), 3)
+	_, _ = s.handleDesiredRunnerCount(context.Background(), 3)
 	time.Sleep(50 * time.Millisecond)
 
 	runners := s.Runners()
@@ -523,7 +527,7 @@ func TestConcurrentRunners(t *testing.T) {
 
 	// Complete them in reverse order
 	for i := len(runners) - 1; i >= 0; i-- {
-		_ = s.HandleJobCompleted(context.Background(), &scaleset.JobCompleted{
+		_ = s.handleJobCompleted(context.Background(), &scaleset.JobCompleted{
 			RunnerName: runners[i].Name,
 			Result:     "succeeded",
 		})
@@ -547,11 +551,11 @@ func TestConcurrentRunners(t *testing.T) {
 func TestMaxRunnersClamping(t *testing.T) {
 	client := newMockClient()
 	prov := newMockProvisioner()
-	s := NewScaler(noopLogger(), client, 1, 2, "test",
+	s := NewScaler(noopLogger(), client, client, 1, 2, "test",
 		&RunnerConfig{Docker: &DockerImage{Image: "test:latest"}}, prov, nil)
 
 	// Request more than max
-	count, err := s.HandleDesiredRunnerCount(context.Background(), 10)
+	count, err := s.handleDesiredRunnerCount(context.Background(), 10)
 	if err != nil {
 		t.Fatalf("HandleDesiredRunnerCount: %v", err)
 	}
@@ -567,7 +571,7 @@ func TestDesiredCountZero(t *testing.T) {
 	prov := newMockProvisioner()
 	s := newTestScaler(client, prov)
 
-	count, err := s.HandleDesiredRunnerCount(context.Background(), 0)
+	count, err := s.handleDesiredRunnerCount(context.Background(), 0)
 	if err != nil {
 		t.Fatalf("HandleDesiredRunnerCount: %v", err)
 	}
@@ -589,7 +593,7 @@ func TestJitConfigError(t *testing.T) {
 	prov := newMockProvisioner()
 	s := newTestScaler(client, prov)
 
-	count, err := s.HandleDesiredRunnerCount(context.Background(), 1)
+	count, err := s.handleDesiredRunnerCount(context.Background(), 1)
 	if err == nil {
 		t.Fatal("expected error from GenerateJitRunnerConfig")
 	}
@@ -610,7 +614,7 @@ func TestJobCompletedUnknownRunner(t *testing.T) {
 	prov := newMockProvisioner()
 	s := newTestScaler(client, prov)
 
-	err := s.HandleJobCompleted(context.Background(), &scaleset.JobCompleted{
+	err := s.handleJobCompleted(context.Background(), &scaleset.JobCompleted{
 		RunnerName: "nonexistent-runner",
 		Result:     "succeeded",
 	})
@@ -626,7 +630,7 @@ func TestJobStartedUnknownRunner(t *testing.T) {
 	prov := newMockProvisioner()
 	s := newTestScaler(client, prov)
 
-	err := s.HandleJobStarted(context.Background(), &scaleset.JobStarted{
+	err := s.handleJobStarted(context.Background(), &scaleset.JobStarted{
 		RunnerName: "nonexistent-runner",
 	})
 	if err != nil {
@@ -642,7 +646,7 @@ func TestJobCompletedDuringProvisioning(t *testing.T) {
 	prov.startCh = make(chan struct{})
 	s := newTestScaler(client, prov)
 
-	_, _ = s.HandleDesiredRunnerCount(context.Background(), 1)
+	_, _ = s.handleDesiredRunnerCount(context.Background(), 1)
 	time.Sleep(50 * time.Millisecond)
 
 	runners := s.Runners()
@@ -652,7 +656,7 @@ func TestJobCompletedDuringProvisioning(t *testing.T) {
 	name := runners[0].Name
 
 	// Job completes while still provisioning
-	_ = s.HandleJobCompleted(context.Background(), &scaleset.JobCompleted{
+	_ = s.handleJobCompleted(context.Background(), &scaleset.JobCompleted{
 		RunnerName: name,
 		Result:     "succeeded",
 	})
@@ -682,14 +686,14 @@ func TestJobStartedDuringProvisioning(t *testing.T) {
 	prov.startCh = make(chan struct{})
 	s := newTestScaler(client, prov)
 
-	_, _ = s.HandleDesiredRunnerCount(context.Background(), 1)
+	_, _ = s.handleDesiredRunnerCount(context.Background(), 1)
 	time.Sleep(50 * time.Millisecond)
 
 	runners := s.Runners()
 	name := runners[0].Name
 
 	// Job starts while provisioning
-	_ = s.HandleJobStarted(context.Background(), &scaleset.JobStarted{
+	_ = s.handleJobStarted(context.Background(), &scaleset.JobStarted{
 		RunnerName: name,
 	})
 
@@ -725,10 +729,10 @@ func TestShutdownWithNoRunners(t *testing.T) {
 func TestRunnerNamePrefix(t *testing.T) {
 	client := newMockClient()
 	prov := newMockProvisioner()
-	s := NewScaler(noopLogger(), client, 1, 10, "my-scale-set",
+	s := NewScaler(noopLogger(), client, client, 1, 10, "my-scale-set",
 		&RunnerConfig{Docker: &DockerImage{Image: "test:latest"}}, prov, nil)
 
-	_, _ = s.HandleDesiredRunnerCount(context.Background(), 1)
+	_, _ = s.handleDesiredRunnerCount(context.Background(), 1)
 	time.Sleep(50 * time.Millisecond)
 
 	runners := s.Runners()

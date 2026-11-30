@@ -4,8 +4,9 @@
 
 ### Fixes
 
-- Upgrade actions/scaleset from 0.2.0 to 0.4.0, forwarding job acquisition through grouped listeners and preserving intentional poll-cancellation log levels.
-- Update the golang.org/x dependency family to current compatible versions while retaining Go 1.26.1.
+- Upgrade actions/scaleset from 0.4.0 to 0.5.0, handling messages and acquisitions in Scaler.Scale with retry-safe processing and per-request HTTP retries.
+- Require Go 1.27.3 for scaleset 0.5.0. HTTP retry diagnostics now use the SDK's DEBUG logs rather than per-attempt ERROR logs; final listener failures remain user-visible.
+- Update the golang.org/x dependency family to current compatible versions.
 
 - Retain a pool's discovery turn until it offers capacity above its existing demand, preventing an idle peer from indefinitely reserving a slot freed by job cancellation.
 - Interrupt and reissue grouped long polls when their effective capacity offer changes, while retaining unacknowledged reservations and leaving ungrouped polling unchanged.

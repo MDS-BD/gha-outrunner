@@ -56,3 +56,86 @@ func TestGroupedAvailableJobRetainsDiscoveryTurn(t *testing.T) {
 		t.Fatalf("available job moved discovery turn to %s, want %s", got, holder)
 	}
 }
+
+type scaleTestAcquirer struct {
+	requested []int64
+	acquired  []int64
+	err       error
+	calls     int
+}
+
+func (a *scaleTestAcquirer) AcquireJobs(_ context.Context, ids []int64) ([]int64, error) {
+	a.calls++
+	a.requested = append(a.requested[:0], ids...)
+	return a.acquired, a.err
+}
+
+func TestScaleCachesStatisticsAndRetriesAvailableJobs(t *testing.T) {
+	client := newMockClient()
+	provisioner := newMockProvisioner()
+	scaler := newTestScaler(client, provisioner)
+	acquirer := &scaleTestAcquirer{err: errors.New("acquisition failed")}
+	scaler.acquirer = acquirer
+	defer scaler.Shutdown(context.Background())
+
+	message := &scaleset.RunnerScaleSetMessage{
+		Statistics: &scaleset.RunnerScaleSetStatistic{TotalAssignedJobs: 1},
+		JobAvailableMessages: []*scaleset.JobAvailable{
+			{JobMessageBase: scaleset.JobMessageBase{RunnerRequestID: 12}},
+			{JobMessageBase: scaleset.JobMessageBase{RunnerRequestID: 34}},
+		},
+	}
+	if err := scaler.Scale(context.Background(), message); !errors.Is(err, acquirer.err) {
+		t.Fatalf("Scale acquisition error = %v, want %v", err, acquirer.err)
+	}
+	if scaler.desired != 0 {
+		t.Fatalf("desired runners after failed acquisition = %d, want 0", scaler.desired)
+	}
+	if !reflect.DeepEqual(acquirer.requested, []int64{12, 34}) {
+		t.Fatalf("acquired request IDs = %v, want [12 34]", acquirer.requested)
+	}
+
+	acquirer.err = nil
+	acquirer.acquired = []int64{12, 34}
+	if err := scaler.Scale(context.Background(), message); err != nil {
+		t.Fatalf("Scale redelivery: %v", err)
+	}
+	if acquirer.calls != 2 {
+		t.Fatalf("acquire calls = %d, want 2 for message redelivery", acquirer.calls)
+	}
+	if scaler.desired != 1 {
+		t.Fatalf("desired runners after successful redelivery = %d, want 1", scaler.desired)
+	}
+	if err := scaler.Scale(context.Background(), nil); err != nil {
+		t.Fatalf("Scale nil poll: %v", err)
+	}
+	if scaler.desired != 1 {
+		t.Fatalf("desired runners after nil poll = %d, want cached 1", scaler.desired)
+	}
+	if err := scaler.Scale(context.Background(), &scaleset.RunnerScaleSetMessage{MessageID: 1}); err != nil {
+		t.Fatalf("Scale message without statistics: %v", err)
+	}
+	if scaler.desired != 1 {
+		t.Fatalf("desired runners without statistics = %d, want cached 1", scaler.desired)
+	}
+}
+
+func TestScaleCancelledContextDoesNotProcessOrAcknowledge(t *testing.T) {
+	client := newMockClient()
+	scaler := newTestScaler(client, newMockProvisioner())
+	defer scaler.Shutdown(context.Background())
+	acquirer := &scaleTestAcquirer{acquired: []int64{12}}
+	scaler.acquirer = acquirer
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := scaler.Scale(ctx, &scaleset.RunnerScaleSetMessage{
+		JobAvailableMessages: []*scaleset.JobAvailable{{JobMessageBase: scaleset.JobMessageBase{RunnerRequestID: 12}}},
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Scale error = %v, want context.Canceled", err)
+	}
+	if acquirer.calls != 0 {
+		t.Fatalf("acquire calls = %d, want 0 for canceled context", acquirer.calls)
+	}
+}
