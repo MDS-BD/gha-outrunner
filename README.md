@@ -72,3 +72,5 @@ Using outrunner? [Open a PR](https://github.com/MDS-BD/gha-outrunner/edit/main/R
 ## Author
 
 Built by [Paweł Subocz](https://x.com/psubocz) at [Netwind](https://netwind.pl).
+
+This fork is maintained by [Marco Reni](https://github.com/marcoreni) at [MFE – MediaForEurope](https://www.mfemediaforeurope.com/).
