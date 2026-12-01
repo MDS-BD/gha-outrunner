@@ -20,8 +20,8 @@ Configure the following repository secrets before the first release:
 
 | Secret | Purpose |
 | --- | --- |
-| `TAP_APP_ID` | GitHub App client ID for a GitHub App installed on `MDS-BD/homebrew-tools` only. |
-| `TAP_APP_PRIVATE_KEY` | App private key; the generated installation token requires only `contents: write` on the tap repository. |
+| `HOMEBREW_RELEASER_APP_ID` | Existing Homebrew releaser GitHub App client ID; the App must have access to `MDS-BD/homebrew-tools`. |
+| `HOMEBREW_RELEASER_APP_PRIVATE_KEY` | Existing Homebrew releaser App private key; the generated installation token is scoped to `contents: write` on the tap repository only. |
 | `MACOS_SIGN_P12` | Base64-encoded authorized Developer ID Application `.p12` certificate. |
 | `MACOS_SIGN_PASSWORD` | Password for that signing certificate. |
 | `MACOS_NOTARY_ISSUER_ID` | App Store Connect issuer UUID for the authorized signing account. |

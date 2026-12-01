@@ -33,8 +33,8 @@ jobs:
       - uses: actions/create-github-app-token@v3
         id: tap-token
         with:
-          client-id: ${{ secrets.TAP_APP_ID }}
-          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          client-id: ${{ secrets.HOMEBREW_RELEASER_APP_ID }}
+          private-key: ${{ secrets.HOMEBREW_RELEASER_APP_PRIVATE_KEY }}
           owner: MDS-BD
           repositories: homebrew-tools
           permission-contents: write
