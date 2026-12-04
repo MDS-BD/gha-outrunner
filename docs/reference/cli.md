@@ -41,6 +41,22 @@ outrunner registers a GitHub Actions [scale set](https://github.com/actions/scal
 | `-h`, `--help` | | | Show help. |
 | `-v`, `--version` | | | Print version. |
 
+## Service (macOS)
+
+```
+outrunner service install [--config path] [--binary path]
+outrunner service restart | status | uninstall
+```
+
+Manages a launchd user agent (`~/Library/LaunchAgents/com.mds-bd.outrunner.plist`) that starts at login, restarts on exit, and logs to `~/Library/Logs/outrunner.log`.
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--config` | `<prefix>/etc/outrunner/config.yml`, derived from the binary | Config file the agent runs with. Must exist. |
+| `--binary` | `outrunner` on `PATH` | Binary the agent runs. Defaults to the stable Homebrew symlink rather than the versioned Caskroom path, so upgrades keep working. |
+
+`install` replaces an already loaded agent and removes the legacy `sh.brew.outrunner` agent. On Linux, use the systemd unit shipped with the deb/rpm packages.
+
 ## Token Resolution
 
 The GitHub token is resolved in this order (per runner):

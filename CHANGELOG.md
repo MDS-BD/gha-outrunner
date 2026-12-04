@@ -22,6 +22,7 @@
 - GitHub App authentication globally or per runner, with explicit PAT overrides and no silent fallback after App authentication failures.
 - Shared runner groups provide process-local aggregate `max_runners` limits across runner definitions while preserving each definition's individual cap and existing behavior for ungrouped runners; queued reservations are not preempted to free capacity for other pools. Grouped Tart leases are held through confirmed clone deletion.
 - Configure a global GitHub runner group ID with an optional per-runner override; omitted IDs default to group `1`.
+- `outrunner service install|restart|status|uninstall` manages a macOS launchd user agent (start at login, restart on exit, logs in `~/Library/Logs/outrunner.log`), replacing `brew services`, which Homebrew casks cannot provide. `install` removes the legacy `sh.brew.outrunner` agent.
 
 The shared-group scheduling behavior has not yet been smoke-tested against a real GitHub deployment or Tart host.
 

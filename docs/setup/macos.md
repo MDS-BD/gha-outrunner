@@ -23,13 +23,14 @@ Go to [github.com/settings/tokens?type=beta](https://github.com/settings/tokens?
 ## 3. Set up the token
 
 ```bash
+mkdir -p $(brew --prefix)/etc/outrunner
 echo -n "ghp_YOUR_TOKEN" > $(brew --prefix)/etc/outrunner/token
 chmod 600 $(brew --prefix)/etc/outrunner/token
 ```
 
 ## 4. Edit the config
 
-Edit `$(brew --prefix)/etc/outrunner/config.yml` - set the `url` to your repository or organization and uncomment the `runners` section:
+Create `$(brew --prefix)/etc/outrunner/config.yml` - set the `url` to your repository or organization and define your runners (start from [`packaging/config.yml`](https://github.com/MDS-BD/gha-outrunner/blob/main/packaging/config.yml)):
 
 ```yaml
 url: https://github.com/your-org/your-repo
@@ -44,12 +45,28 @@ runners:
 
 See the [configuration reference](../reference/configuration.md) for all options.
 
-## 5. Start the service
+## 5. Run outrunner as a service
+
+Homebrew casks can't register `brew services`, so outrunner installs itself as a launchd user agent. It starts at login, restarts if it exits, and logs to `~/Library/Logs/outrunner.log`. A user agent (rather than a system daemon) is required because Colima, Docker Desktop, and Tart all run in your user session.
 
 ```bash
-brew services start outrunner
-tail -f $(brew --prefix)/var/log/outrunner.log
+outrunner service install
+tail -f ~/Library/Logs/outrunner.log
 ```
+
+`install` points the agent at `$(brew --prefix)/etc/outrunner/config.yml`; pass `--config` for another path. It also removes the `sh.brew.outrunner` agent left behind by the former Homebrew formula. Re-run it at any time to rewrite the agent.
+
+Manage it with:
+
+```bash
+outrunner service restart     # after brew upgrade or a config change
+outrunner service status      # launchd state, PID, last exit code
+outrunner service uninstall   # stop and remove the agent
+```
+
+Don't run a second `outrunner` by hand while the agent is up: both compete for the same scale set sessions.
+
+To start on boot without anyone at the keyboard (headless Mac mini), enable automatic login for this user in System Settings -> Users & Groups, and make sure your Docker runtime also starts at login (`brew services start colima`, or Docker Desktop's "Start at login").
 
 You should see outrunner connect and start listening for jobs.
 
